@@ -787,27 +787,35 @@ begin
                 cmd.cs.TO_CSR_sel <= TO_CSR_from_rs1;
                 cmd.cs.CSR_WRITE_mode <= WRITE_mode_set;
                 cmd.cs.CSR_we <= CSR_none;
-                if status.IR(31 downto 20) = x"304" then
-                    cmd.cs.CSR_sel <= CSR_from_mie;
-                    cmd.cs.CSR_we <= CSR_mie;
-                end if;
-                if status.IR(11 downto 7) /= "00000" then  
-                    cmd.DATA_sel <= DATA_from_csr;  
+                -- Lecture : selection du CSR toujours, recopie vers rd si rd /= x0
+                if status.IR(11 downto 7) /= "00000" then
+                    cmd.DATA_sel <= DATA_from_csr;
                     cmd.RF_we <= '1';
+                end if;
+                if status.IR(31 downto 20) = x"300" then
+                    cmd.cs.CSR_sel <= CSR_from_mstatus;
+                elsif status.IR(31 downto 20) = x"304" then
+                    cmd.cs.CSR_sel <= CSR_from_mie;
+                elsif status.IR(31 downto 20) = x"305" then
+                    cmd.cs.CSR_sel <= CSR_from_mtvec;
+                elsif status.IR(31 downto 20) = x"341" then
+                    cmd.cs.CSR_sel <= CSR_from_mepc;
+                elsif status.IR(31 downto 20) = x"342" then
+                    cmd.cs.CSR_sel <= CSR_from_mcause;
+                elsif status.IR(31 downto 20) = x"344" then
+                    cmd.cs.CSR_sel <= CSR_from_mip;
+                end if;
+                -- Ecriture : sautee uniquement si rs1 = x0 (spec RISC-V), pas rd
+                if status.IR(19 downto 15) /= "00000" then
                     if status.IR(31 downto 20) = x"300" then
-                        cmd.cs.CSR_sel <= CSR_from_mstatus;
                         cmd.cs.CSR_we <= CSR_mstatus;
+                    elsif status.IR(31 downto 20) = x"304" then
+                        cmd.cs.CSR_we <= CSR_mie;
                     elsif status.IR(31 downto 20) = x"305" then
-                        cmd.cs.CSR_sel <= CSR_from_mtvec;
                         cmd.cs.CSR_we <= CSR_mtvec;
                     elsif status.IR(31 downto 20) = x"341" then
-                        cmd.cs.CSR_sel <= CSR_from_mepc;
                         cmd.cs.CSR_we <= CSR_mepc;
                         cmd.cs.MEPC_sel <= MEPC_from_csr;
-                    elsif status.IR(31 downto 20) = x"342" then
-                        cmd.cs.CSR_sel <= CSR_from_mcause;
-                    elsif status.IR(31 downto 20) = x"344" then
-                        cmd.cs.CSR_sel <= CSR_from_mip;
                     end if;
                 end if;
                 state_d <= S_Pre_Fetch;
@@ -816,27 +824,35 @@ begin
                 cmd.cs.TO_CSR_sel <= TO_CSR_from_rs1;
                 cmd.cs.CSR_WRITE_mode <= WRITE_mode_clear;
                 cmd.cs.CSR_we <= CSR_none;
-                if status.IR(31 downto 20) = x"304" then
-                    cmd.cs.CSR_sel <= CSR_from_mie;
-                    cmd.cs.CSR_we <= CSR_mie;
-                end if;
-                if status.IR(11 downto 7) /= "00000" then  
-                    cmd.DATA_sel <= DATA_from_csr;  
+                -- Lecture : selection du CSR toujours, recopie vers rd si rd /= x0
+                if status.IR(11 downto 7) /= "00000" then
+                    cmd.DATA_sel <= DATA_from_csr;
                     cmd.RF_we <= '1';
+                end if;
+                if status.IR(31 downto 20) = x"300" then
+                    cmd.cs.CSR_sel <= CSR_from_mstatus;
+                elsif status.IR(31 downto 20) = x"304" then
+                    cmd.cs.CSR_sel <= CSR_from_mie;
+                elsif status.IR(31 downto 20) = x"305" then
+                    cmd.cs.CSR_sel <= CSR_from_mtvec;
+                elsif status.IR(31 downto 20) = x"341" then
+                    cmd.cs.CSR_sel <= CSR_from_mepc;
+                elsif status.IR(31 downto 20) = x"342" then
+                    cmd.cs.CSR_sel <= CSR_from_mcause;
+                elsif status.IR(31 downto 20) = x"344" then
+                    cmd.cs.CSR_sel <= CSR_from_mip;
+                end if;
+                -- Ecriture : sautee uniquement si rs1 = x0 (spec RISC-V), pas rd
+                if status.IR(19 downto 15) /= "00000" then
                     if status.IR(31 downto 20) = x"300" then
-                        cmd.cs.CSR_sel <= CSR_from_mstatus;
                         cmd.cs.CSR_we <= CSR_mstatus;
+                    elsif status.IR(31 downto 20) = x"304" then
+                        cmd.cs.CSR_we <= CSR_mie;
                     elsif status.IR(31 downto 20) = x"305" then
-                        cmd.cs.CSR_sel <= CSR_from_mtvec;
                         cmd.cs.CSR_we <= CSR_mtvec;
                     elsif status.IR(31 downto 20) = x"341" then
-                        cmd.cs.CSR_sel <= CSR_from_mepc;
                         cmd.cs.CSR_we <= CSR_mepc;
                         cmd.cs.MEPC_sel <= MEPC_from_csr;
-                    elsif status.IR(31 downto 20) = x"342" then
-                        cmd.cs.CSR_sel <= CSR_from_mcause;
-                    elsif status.IR(31 downto 20) = x"344" then
-                        cmd.cs.CSR_sel <= CSR_from_mip;
                     end if;
                 end if;
                 state_d <= S_Pre_Fetch;
@@ -874,27 +890,35 @@ begin
                 cmd.cs.TO_CSR_sel <= TO_CSR_from_imm;
                 cmd.cs.CSR_WRITE_mode <= WRITE_mode_set;
                 cmd.cs.CSR_we <= CSR_none;
-                if status.IR(31 downto 20) = x"304" then
-                    cmd.cs.CSR_sel <= CSR_from_mie;
-                    cmd.cs.CSR_we <= CSR_mie;
-                end if;
-                if status.IR(11 downto 7) /= "00000" then  
-                    cmd.DATA_sel <= DATA_from_csr;  
+                -- Lecture : selection du CSR toujours, recopie vers rd si rd /= x0
+                if status.IR(11 downto 7) /= "00000" then
+                    cmd.DATA_sel <= DATA_from_csr;
                     cmd.RF_we <= '1';
+                end if;
+                if status.IR(31 downto 20) = x"300" then
+                    cmd.cs.CSR_sel <= CSR_from_mstatus;
+                elsif status.IR(31 downto 20) = x"304" then
+                    cmd.cs.CSR_sel <= CSR_from_mie;
+                elsif status.IR(31 downto 20) = x"305" then
+                    cmd.cs.CSR_sel <= CSR_from_mtvec;
+                elsif status.IR(31 downto 20) = x"341" then
+                    cmd.cs.CSR_sel <= CSR_from_mepc;
+                elsif status.IR(31 downto 20) = x"342" then
+                    cmd.cs.CSR_sel <= CSR_from_mcause;
+                elsif status.IR(31 downto 20) = x"344" then
+                    cmd.cs.CSR_sel <= CSR_from_mip;
+                end if;
+                -- Ecriture : sautee uniquement si uimm = 0 (spec RISC-V), pas rd
+                if status.IR(19 downto 15) /= "00000" then
                     if status.IR(31 downto 20) = x"300" then
-                        cmd.cs.CSR_sel <= CSR_from_mstatus;
                         cmd.cs.CSR_we <= CSR_mstatus;
+                    elsif status.IR(31 downto 20) = x"304" then
+                        cmd.cs.CSR_we <= CSR_mie;
                     elsif status.IR(31 downto 20) = x"305" then
-                        cmd.cs.CSR_sel <= CSR_from_mtvec;
                         cmd.cs.CSR_we <= CSR_mtvec;
                     elsif status.IR(31 downto 20) = x"341" then
-                        cmd.cs.CSR_sel <= CSR_from_mepc;
                         cmd.cs.CSR_we <= CSR_mepc;
                         cmd.cs.MEPC_sel <= MEPC_from_csr;
-                    elsif status.IR(31 downto 20) = x"342" then
-                        cmd.cs.CSR_sel <= CSR_from_mcause;
-                    elsif status.IR(31 downto 20) = x"344" then
-                        cmd.cs.CSR_sel <= CSR_from_mip;
                     end if;
                 end if;
                 state_d <= S_Pre_Fetch;
@@ -902,29 +926,36 @@ begin
             when S_Csrrci =>
                 cmd.cs.TO_CSR_sel <= TO_CSR_from_imm;
                 cmd.cs.CSR_WRITE_mode <= WRITE_mode_clear;
-                cmd.cs.CSR_we <= CSR_none;   
-                
-                if status.IR(31 downto 20) = x"304" then
-                    cmd.cs.CSR_sel <= CSR_from_mie;
-                    cmd.cs.CSR_we <= CSR_mie;
-                end if;
-                if status.IR(11 downto 7) /= "00000" then  
-                    cmd.DATA_sel <= DATA_from_csr;  
+                cmd.cs.CSR_we <= CSR_none;
+                -- Lecture : selection du CSR toujours, recopie vers rd si rd /= x0
+                if status.IR(11 downto 7) /= "00000" then
+                    cmd.DATA_sel <= DATA_from_csr;
                     cmd.RF_we <= '1';
+                end if;
+                if status.IR(31 downto 20) = x"300" then
+                    cmd.cs.CSR_sel <= CSR_from_mstatus;
+                elsif status.IR(31 downto 20) = x"304" then
+                    cmd.cs.CSR_sel <= CSR_from_mie;
+                elsif status.IR(31 downto 20) = x"305" then
+                    cmd.cs.CSR_sel <= CSR_from_mtvec;
+                elsif status.IR(31 downto 20) = x"341" then
+                    cmd.cs.CSR_sel <= CSR_from_mepc;
+                elsif status.IR(31 downto 20) = x"342" then
+                    cmd.cs.CSR_sel <= CSR_from_mcause;
+                elsif status.IR(31 downto 20) = x"344" then
+                    cmd.cs.CSR_sel <= CSR_from_mip;
+                end if;
+                -- Ecriture : sautee uniquement si uimm = 0 (spec RISC-V), pas rd
+                if status.IR(19 downto 15) /= "00000" then
                     if status.IR(31 downto 20) = x"300" then
-                        cmd.cs.CSR_sel <= CSR_from_mstatus;
                         cmd.cs.CSR_we <= CSR_mstatus;
+                    elsif status.IR(31 downto 20) = x"304" then
+                        cmd.cs.CSR_we <= CSR_mie;
                     elsif status.IR(31 downto 20) = x"305" then
-                        cmd.cs.CSR_sel <= CSR_from_mtvec;
                         cmd.cs.CSR_we <= CSR_mtvec;
                     elsif status.IR(31 downto 20) = x"341" then
-                        cmd.cs.CSR_sel <= CSR_from_mepc;
                         cmd.cs.CSR_we <= CSR_mepc;
                         cmd.cs.MEPC_sel <= MEPC_from_csr;
-                    elsif status.IR(31 downto 20) = x"342" then
-                        cmd.cs.CSR_sel <= CSR_from_mcause;
-                    elsif status.IR(31 downto 20) = x"344" then
-                        cmd.cs.CSR_sel <= CSR_from_mip;
                     end if;
                 end if;
                 state_d <= S_Pre_Fetch;
