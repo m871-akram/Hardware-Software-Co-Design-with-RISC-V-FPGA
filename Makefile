@@ -1,5 +1,4 @@
 ## Parameters
-#PROG ?= lui # no more default value here
 TOP  ?= PROC
 TIME ?= 10000ns
 VERB ?= 0
@@ -107,7 +106,7 @@ OBTOMEM     := bin/objtomem.awk
 CFLAGS_SIM  := -Os -march=rv32i_zicsr -mabi=ilp32 -mcmodel=medany \
                -ffunction-sections -fdata-sections \
                -fno-builtin \
-               -DENV_FPGA=1 -DENV_SIM=1 \
+               -DENV_SIM=1 \
                -Iprogram/invaders
 
 LDFLAGS_SIM := -nostartfiles -nodefaultlibs \

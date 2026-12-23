@@ -20,8 +20,6 @@ VERB ?= 0
 LOG_FILE := $(abspath $(LOG))
 include config/quiet.mk
 
-VERBOSE :=-intstyle xflow # mettre xflow ou silent
-
 ## RISCV Toolchain (TOOLCHAIN_DIR: see config/directory.mk)
 PREFIX        := riscv64-unknown-elf-
 
@@ -35,7 +33,7 @@ OBJDUMP       := $(TOOLCHAIN_DIR)/$(PREFIX)objdump
 # cannot run is a build error, not a silent restart at 0x1000.
 RV_ARCH       := -march=rv32i_zicsr -mabi=ilp32
 
-ASFLAGS       := $(RV_ARCH) -Ienv/common/rv32
+ASFLAGS       := $(RV_ARCH)
 
 CFLAGS        := -Os $(RV_ARCH) -mcmodel=medany -ffunction-sections -fdata-sections -g
 # -DLIBFEMTO tells the C code that crt.o provides _start (see invaders.c).
@@ -63,14 +61,12 @@ LDS_ASM   := config/link.ld
 
 # Selection des flags, outils et linker script on fonction de si on utilise libfemto ou non
 ifeq ($(LIB),libfemto)
-  # libs    := $(femtolibs)
   LDS     := $(LDS_FEMTO)
   CFLAGS  += $(CFLAGS_FEMTO)
   LDFLAGS += $(LDFLAGS_FEMTO) -T $(LDS)
   LD      := $(CC) # avec libfemto on link avec le frontend gcc et non directement avec ld
   FEMTO_CHECK := check_libfemto
 else
-  libs    :=
   LDS     := $(LDS_ASM)
   LDFLAGS += $(LDFLAGS_ASM) -T $(LDS)
 endif
@@ -86,20 +82,7 @@ ifneq ($(wildcard *.s),)
   $(error Merci de ranger vos .s dans le répertoire '$(SRC_DIR)/')
 endif
 
-# Fichier PROG.s bien présent dans program/
-#SRC :=
-#SRC += $(wildcard $(SRC_DIR)/*.s)
-#SRC += $(wildcard $(SRC_DIR)/*.c)
-#SRC += $(wildcard $(SRC_DIR)/*.elf)
-#SRC += $(wildcard $(SRC_DIR)/*/*.s)
-#SRC += $(wildcard $(SRC_DIR)/*/*.c)
-
-
-#ifeq ($(filter $(PROG), $(basename $(notdir $(SRC) ) ) ),)
-#  $(error $(PROG) est introuvable dans le répertoire '$(SRC_DIR)/' ou un de ses sous-répertoires directs)
-#endif
-SRC_SUBDIRS := $(subst $(space),:,$(shell find $(SRC_DIR) -type d))
-#SRC_SUBDIRS += $(subst $(space),:,$(shell find $(APP_DIR) -type d))
+SRC_SUBDIRS := $(shell find $(SRC_DIR) -type d)
 vpath %.s $(SRC_SUBDIRS)
 vpath %.c $(SRC_SUBDIRS)
 
@@ -165,12 +148,6 @@ check_libfemto:
 	  exit 1; \
 	fi
 
-#La libfemto est préinstallée sur nos postes
-#$(femtolibs):
-#ifeq ($(LIB),libfemto)
-#	bin/rebuild_femto.sh ENV=ENV_FPGA
-#endif
-
 $(MEM_DIR)/%.o: %.c $(BUILD_DEPS) |$(MEM_DIR) check_toolchain
 	$(call quiet-command,\
 	$(CC) $(CFLAGS) -c $< -o $@ , "  CC $(CC)  $(CFLAGS) -c -o $@  $<")
@@ -179,26 +156,18 @@ $(MEM_DIR)/%.o: %.s $(BUILD_DEPS) |$(MEM_DIR) check_toolchain
 	$(call quiet-command,\
 	$(AS) $(ASFLAGS) -o $@ $<, "  AS $(AS) $(ASFLAGS) -o $@     $<")
 
-$(MEM_DIR)/%.elf: $(MEM_DIR)/%.o $(femtolibs) $(LDS) $(BUILD_DEPS) | check_toolchain $(FEMTO_CHECK)
+$(MEM_DIR)/%.elf: $(MEM_DIR)/%.o $(LDS) $(BUILD_DEPS) | check_toolchain $(FEMTO_CHECK)
 	$(call quiet-command,\
-	$(LD) $(LDFLAGS) $< $(libs) -o $@ , "  LD $(LD)    $(LDFLAGS) -o $@ $(libs) $<")
+	$(LD) $(LDFLAGS) $< -o $@ , "  LD $(LD)    $(LDFLAGS) -o $@ $<")
 
 $(MEM_DIR)/%.mem: $(MEM_DIR)/%.elf $(OBTOMEM) |$(MEM_DIR) check_toolchain
 	$(call quiet-command,\
 	$(OBJDUMP) $(ODFLAGS) $< | awk -f $(OBTOMEM) > $@,)
 
-#$(MEM_DIR)/%.mem: $(SRC_DIR)/$(PROG).elf | $(MEM_DIR)
-#	$(call quiet-command, $(OBJDUMP) $(ODFLAGS) $< | awk -f $(OBTOMEM) > $@ ,)
-
-
-$(TMP_DIR)/prog: force |$(TMP_DIR)
-	@if [ ! -e $@ ] || [ $(PROG) != `cat $@` ] ; then echo "$(PROG)" > $@  ;fi
-
 
 ## Cleaning
 # Only what the build creates: CEP_TMP_DIR may point at a folder that holds more
-TOCLEAN  := $(SIM_DIR) $(BIT_DIR) $(MEM_DIR) $(SYN_DIR) $(MUT_DIR) \
-            $(TMP_DIR)/prog $(LOG)
+TOCLEAN  := $(SIM_DIR) $(BIT_DIR) $(MEM_DIR) $(SYN_DIR) $(MUT_DIR) $(LOG)
 
 clean:
 	@echo "Removing the build files in $(TMP_DIR) & $(LOG)"
