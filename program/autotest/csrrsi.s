@@ -16,7 +16,7 @@
     csrrsi x31, mtvec, 0       # uimm = 0: reads 1234561C
     csrrsi x31, mtvec, 0       # uimm = 0 left mtvec unchanged: 1234561C (here a write of
                                # the same value would be invisible; the no-write rule matters
-                               # for CSRs with side effects)
+                               # for CSRs with side effects or read-only CSRs)
     csrrw  x0,  mtvec, x1      # back to 12345600
     csrrsi x0,  mtvec, 0x08    # rd = x0 still writes: mtvec = 12345608
     csrrsi x31, mtvec, 0       # 12345608

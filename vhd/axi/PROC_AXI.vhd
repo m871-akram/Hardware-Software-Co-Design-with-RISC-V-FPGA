@@ -358,17 +358,28 @@ begin
 	-- Simulation-only checks (ignored by synthesis)
 	-- synthesis translate_off
 	sim_checks : process (m_axi_aclk)
+		-- Reference model of the sticky flag: true from the first non-OKAY
+		-- response on, until the next reset.
+		variable seen_err : boolean := false;
 	begin
 		if rising_edge(m_axi_aclk) then
-			if reset_i = '0' then
+			if reset_i = '1' then
+				seen_err := false;
+			else
+				-- bresp_error must follow the model one cycle later (it is a
+				-- register), and must never be cleared outside reset
+				assert seen_err = (bresp_error = '1')
+					report "PROC_AXI: bresp_error does not match the write responses seen so far"
+					severity error;
 				assert not (we = '1' and full_q = '1')
 					report "PROC_AXI: store offered while busy = '1' (FIFO full): it is LOST. "
 					     & "The CPU must hold its store while busy is high."
 					severity error;
 				if b_hs = '1' and m_axi_bresp /= RESP_OKAY then
 					report "PROC_AXI: write response " & resp_name(m_axi_bresp)
-					     & " instead of OKAY (sticky flag bresp_error set)"
+					     & " instead of OKAY (the sticky flag bresp_error is set from the next cycle)"
 						severity warning;
+					seen_err := true;
 				end if;
 				assert not (b_hs = '1' and outstanding = 0)
 					report "PROC_AXI: write response received with no write in flight"

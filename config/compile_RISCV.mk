@@ -179,8 +179,13 @@ check_toolchain:
 	  echo "       RVDIR must be the prefix of a riscv64-unknown-elf toolchain: the tools used" >&2; \
 	  echo "       are \$$RVDIR/bin/riscv64-unknown-elf-{as,gcc,ld,objdump}. The course's old" >&2; \
 	  echo "       riscv32 toolchain (RVDIR=/matieres/3MMCEP/riscv) does not provide them." >&2; \
-	  echo "       Fix: unset RVDIR (check your shell startup files) to use the default," >&2; \
-	  echo "       or set RVDIR in config/local.mk: see config/local.mk.example." >&2; \
+	  case "$(origin RVDIR)" in \
+	    environment*) echo "       Fix: unset RVDIR (check your shell startup files) to use the default." >&2 ;; \
+	    command*) echo "       Fix: drop or correct the RVDIR=... argument on the make command line." >&2 ;; \
+	    *) echo "       Fix: install the riscv64-unknown-elf toolchain (Ubuntu: apt install" >&2; \
+	       echo "       gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf; macOS: Homebrew)," >&2; \
+	       echo "       or set RVDIR to its prefix in config/local.mk (see config/local.mk.example)." >&2 ;; \
+	  esac; \
 	  exit 1; \
 	fi
 

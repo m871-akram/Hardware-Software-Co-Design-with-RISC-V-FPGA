@@ -180,8 +180,10 @@ begin
                 if ddr_we = '1' then
                     if busy_q = '1' then
                         n_lost := n_lost + 1;
+                        -- failure: stops the simulation, so scripts/run_sim.sh
+                        -- exits non-zero instead of only logging it
                         report "PS_Link_sim: DDR store offered while ddr_busy = '1' (lost in hardware): the CPU must wait"
-                            severity error;
+                            severity failure;
                     else
                         n_wr := n_wr + 1;
                         if prev_busy = '1' and n_windows > 0 then

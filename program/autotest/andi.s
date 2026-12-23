@@ -1,6 +1,6 @@
 # TAG = andi
 # ANDI rd, rs1, imm : rd <- rs1 AND sign_extend(imm12).
-# x1 = 12345678 shares set bits with every non-zero immediate, so ANDI, ORI,
+# x1 = 12345678 shares set bits with each non-zero immediate used below, so ANDI, ORI,
 # XORI and ADDI all give different results (the comment shows what OR would
 # give); with imm = 0 only ANDI gives 0.
     .text

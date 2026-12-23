@@ -7,7 +7,8 @@
 # stores taken at 0x8000_0C00 (data) and 0x8000_0E00 (byte offset).
 # CTRL = 300 makes the device busy for 300 cycles after each store taken,
 # so the second store waits about 280 cycles; the CLINT timer fires about
-# 40 cycles after the first store, in the middle of that wait.
+# 100 cycles after the first store, in the middle of that wait (a wide margin
+# on both sides, so small changes in CPU timing cannot move it out).
     .text
     la    x1, handler
     csrrw x0, mtvec, x1        # trap vector
@@ -26,8 +27,8 @@
     sw    x8, 0(x1)            # store 1: taken at once, device busy 300 cycles
     lui   x6, 0x0200C
     lw    x7, -8(x6)           # x7 = mtime low word (0x0200BFF8)
-    addi  x7, x7, 40
-    sw    x7, 0(x2)            # deadline = now + 40 cycles
+    addi  x7, x7, 100
+    sw    x7, 0(x2)            # deadline = now + 100 cycles
     sw    x0, 4(x2)            # high = 0: the timer is armed
     li    x9, 0xB2
     sw    x9, 4(x1)            # store 2: waits for the device; the timer fires

@@ -181,6 +181,12 @@ else
     done < program/sequence_tag
 fi
 
+# A missing toolchain would turn every test into a bare COMPILE ERROR (make's
+# output is hidden below): check it once and show make's explanation instead.
+if ! make -s --no-print-directory -f config/compile_RISCV.mk check_toolchain; then
+    exit 1
+fi
+
 echo "=== Running ${#TESTS[@]} tests ==="
 echo ""
 
