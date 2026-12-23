@@ -138,8 +138,17 @@ WFLAGS="$STD --work=work --workdir=$WD/work -P$WD/unisim -P$WD/xpm"
 "$GHDL" -a $WFLAGS vhd/PROC_bus.vhd
 "$GHDL" -a $WFLAGS vhd/bench/tb_autotest.vhd
 
+# GCC/LLVM backends write an executable ./tb_autotest; the mcode backend
+# (common on Linux x86) writes none and runs the design with "ghdl -r".
+rm -f "$PROJECT_ROOT/tb_autotest"
 "$GHDL" -e $STD --work=work --workdir="$WD/work" \
     -P"$WD/unisim" -P"$WD/xpm" tb_autotest
+if [ -x "$PROJECT_ROOT/tb_autotest" ]; then
+    RUN_TB=("$PROJECT_ROOT/tb_autotest")
+else
+    RUN_TB=("$GHDL" -r $STD --work=work --workdir="$WD/work" \
+            -P"$WD/unisim" -P"$WD/xpm" tb_autotest)
+fi
 
 echo ""
 
@@ -194,10 +203,9 @@ for entry in "${TESTS[@]}"; do
     sim_time=$(( max_cycle * 20 ))
     [ "$sim_time" -lt 10000 ] && sim_time=10000
 
-    TB_BIN="$PROJECT_ROOT/tb_autotest"
     rm -f "$SIM_DIR/test_default.res" "$SIM_DIR/test_default.test"
     cd "$SIM_DIR"
-    "$TB_BIN" --max-stack-alloc=512 --ieee-asserts=disable \
+    "${RUN_TB[@]}" --max-stack-alloc=512 --ieee-asserts=disable \
         --stop-time="${sim_time}ns" > /dev/null 2>&1 || true
     cd "$PROJECT_ROOT"
 

@@ -1,0 +1,30 @@
+# config/local.mk.example: template for config/local.mk
+#
+# config/local.mk holds the settings that depend on YOUR machine (where the
+# tools and libraries are installed). Every makefile reads it (see
+# config/directory.mk), and git ignores it, so personal paths never end up
+# in the repository. To use it:
+#
+#     cp config/local.mk.example config/local.mk
+#
+# then uncomment and edit the lines you need. Anything you leave commented
+# keeps its default. A value given on the command line still wins, e.g.
+#     make compile PROG=invaders LIB=libfemto LIBFEMTO_DIR=/some/other/lib
+
+# libfemto, needed only by LIB=libfemto builds (Space Invaders on the FPGA):
+#     make compile PROG=invaders LIB=libfemto
+# The folder that holds libfemto.a and cep_riscv/{crt.o,setup.o}.
+# It must be built for rv32i/ilp32; check with:
+#     riscv64-unknown-elf-readelf -h -A <folder>/cep_riscv/crt.o
+# (expect "Class: ELF32" and Tag_RISCV_arch "rv32i...").
+# Default: $(RVDIR)/lib
+#LIBFEMTO_DIR := /path/to/riscv32-cep/lib
+
+# libfemto headers, if a program includes them.
+# Default: $(LIBFEMTO_DIR)/../include
+#LIBFEMTO_INC := /path/to/riscv32-cep/include
+
+# Prefix of the riscv64-unknown-elf toolchain: the tools used are
+# $(RVDIR)/bin/riscv64-unknown-elf-{as,gcc,ld,objdump}.
+# Default: /usr if /usr/bin/riscv64-unknown-elf-as exists, else /opt/homebrew
+#RVDIR := /opt/homebrew

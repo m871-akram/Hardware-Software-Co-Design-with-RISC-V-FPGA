@@ -1,0 +1,90 @@
+# CI: on every push and pull request, build every test program with the
+# RISC-V toolchain and simulate the CPU with GHDL, from a fresh cache.
+# Any failing test or unit bench fails the job; the logs are kept as an
+# artifact named "test-logs" on the run's page.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Autotests + unit benches (GHDL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        # "bash -eo pipefail": a failure inside "cmd | tee log" fails the step
+        shell: bash
+    env:
+      # Toolchain from the Ubuntu packages: /usr/bin/riscv64-unknown-elf-*
+      RVDIR: /usr
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install the RISC-V bare-metal toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
+
+      # The llvm backend builds executables, as GHDL does on macOS (Homebrew).
+      # scripts/run_autotest.sh and run_unit_tests.sh also work with mcode.
+      # GHDL v6.1.0 ships builds for Ubuntu 24.04 and 26.04: when
+      # ubuntu-latest moves to a newer Ubuntu, move to a GHDL release
+      # that has a build for it.
+      - name: Install GHDL
+        uses: ghdl/setup-ghdl@v1
+        with:
+          version: v6.1.0
+          backend: llvm
+
+      - name: Show tool versions, set up a fresh cache
+        id: setup
+        run: |
+          ghdl --version
+          riscv64-unknown-elf-gcc --version
+          make --version
+          # Private cache and log folders, outside the checkout
+          echo "CEP_TMP_DIR=$RUNNER_TEMP/.CEPcache" >> "$GITHUB_ENV"
+          echo "LOG_DIR=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          rm -rf "$RUNNER_TEMP/.CEPcache"
+          mkdir -p "$RUNNER_TEMP/logs"
+
+      - name: Autotests (program/sequence_tag)
+        run: bash scripts/run_autotest.sh 2>&1 | tee "$LOG_DIR/autotest.log"
+
+      - name: Unit benches (vhd/bench/unit)
+        # also runs when the autotests failed, so one run reports both
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/run_unit_tests.sh 2>&1 | tee "$LOG_DIR/unit_tests.log"
+
+      - name: Collect per-test results
+        if: always()
+        run: |
+          CEP_TMP_DIR=${CEP_TMP_DIR:-$RUNNER_TEMP/.CEPcache}
+          LOG_DIR=${LOG_DIR:-$RUNNER_TEMP/logs}
+          # Expected/obtained x31 values (.test), verdict (.res) and inputs
+          for d in "$CEP_TMP_DIR"/sim/*/; do
+            [ -d "$d" ] || continue
+            mkdir -p "$LOG_DIR/autotest/$(basename "$d")"
+            cp "$d"test_default.* "$LOG_DIR/autotest/$(basename "$d")/" 2>/dev/null || true
+          done
+          for f in ghdl_work/unit/*/*.log; do
+            [ -f "$f" ] || continue
+            mkdir -p "$LOG_DIR/unit"
+            cp "$f" "$LOG_DIR/unit/"
+          done
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: warn

@@ -13,6 +13,9 @@ LOG ?= log
 ## Main rule
 all: help
 
+# A failed recipe must not leave a half-written target (e.g. a truncated .mem)
+.DELETE_ON_ERROR:
+
 ## Directories
 include config/directory.mk
 
@@ -95,11 +98,13 @@ realclean:
 
 ## --- GHDL simulation targets ---
 
-CC_SIM      := $(if $(wildcard /usr/bin/riscv64-unknown-elf-gcc),/usr/bin/riscv64-unknown-elf-gcc,/opt/homebrew/bin/riscv64-unknown-elf-gcc)
-OBJDUMP_SIM := $(if $(wildcard /usr/bin/riscv64-unknown-elf-objdump),/usr/bin/riscv64-unknown-elf-objdump,/opt/homebrew/bin/riscv64-unknown-elf-objdump)
+# Same toolchain as config/compile_RISCV.mk (TOOLCHAIN_DIR from directory.mk)
+CC_SIM      := $(TOOLCHAIN_DIR)/riscv64-unknown-elf-gcc
+OBJDUMP_SIM := $(TOOLCHAIN_DIR)/riscv64-unknown-elf-objdump
 OBTOMEM     := bin/objtomem.awk
 
-CFLAGS_SIM  := -Os -march=rv32i -mabi=ilp32 -mcmodel=medany \
+# Same target as config/compile_RISCV.mk: RV32I + Zicsr, soft-float ABI
+CFLAGS_SIM  := -Os -march=rv32i_zicsr -mabi=ilp32 -mcmodel=medany \
                -ffunction-sections -fdata-sections \
                -fno-builtin \
                -DENV_FPGA=1 -DENV_SIM=1 \

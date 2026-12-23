@@ -78,6 +78,15 @@ static volatile uint32_t *timer_lo     = (volatile uint32_t *)CLINT_TIMER_LOW;
 static volatile uint32_t *timer_cmp_hi = (volatile uint32_t *)CLINT_TIMER_CMP_HI;
 static volatile uint32_t *timer_cmp_lo = (volatile uint32_t *)CLINT_TIMER_CMP_LO;
 
+#ifndef LIBFEMTO
+/*
+ * Entry point for builds without libfemto (GHDL simulation): set the stack
+ * pointer, then jump to main.
+ * With LIB=libfemto (-DLIBFEMTO), crt.o provides _start: it sets mtvec and
+ * the stack, clears .bss, then calls main. crt.o's _start is a weak symbol,
+ * so a second _start here would silently replace it and the linker would
+ * drop crt.o's startup code.
+ */
 extern uint32_t _memory_end;
 
 void _start(void)
@@ -85,6 +94,7 @@ void _start(void)
    __asm__("la sp, %0" :: "i" (&_memory_end));
    __asm__("j main");
 }
+#endif
 
 uint32_t mult(uint64_t x, uint64_t y)
 {
@@ -202,9 +212,13 @@ int main(void)
                edge_reached = 1;
             /* store background of the next position */
             if (i > 1 && object[i].y >= spaceship->y) {
+               /* game over: an alien reached the spaceship's row */
                clear_screen(0xFF);    /* blue screen */
                timer_set_and_wait(TIMER_FREQ, 1000);
-               initialize();
+               /* restart from init, not just initialize(): n_aliens,
+                * alien_state and edge_reached must be reset too, or the
+                * new game starts with the old game's state */
+               goto init;
             }
          }
       }
@@ -357,9 +371,11 @@ void initialize()
       if (i > 1) {
          /* aliens */
 #if DISPLAY_HEIGHT == 240
+         /* 10 columns (MAX_X = 9): 1st line at x = 1, 4, 7, 2nd line at
+          * x = 2, 6, centred under the 1st line as in the 720p layout */
          if (i > 4) {
             object[i].y = 3;
-            object[i].x = 2 + (i - 4) * 4;
+            object[i].x = 2 + (i - 5) * 4;
          } else {
             object[i].y = 1;
             object[i].x = 1 + (i - 2) * 3;

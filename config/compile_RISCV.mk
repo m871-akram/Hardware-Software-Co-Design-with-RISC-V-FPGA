@@ -9,6 +9,10 @@ LIB ?=
 # Main rule
 all: mem_files
 
+# If a recipe fails, delete the file it was writing (e.g. a .mem cut short by
+# an objtomem.awk error); otherwise the next make would reuse it as up to date.
+.DELETE_ON_ERROR:
+
 #regles pour creer les repertoires utiles
 include config/directory.mk
 
@@ -27,8 +31,8 @@ VERBOSE :=-intstyle xflow # mettre xflow ou silent
 # OBJDUMP       := $(TOOLCHAIN_DIR)/$(PREFIX)objdump
 
 ## RISCV Toolchain
-# Use /usr/bin on Linux (school machines), fall back to Homebrew on macOS
-TOOLCHAIN_DIR := $(if $(wildcard /usr/bin/riscv64-unknown-elf-as),/usr/bin,/opt/homebrew/bin)
+# TOOLCHAIN_DIR comes from config/directory.mk ($(RVDIR)/bin): /usr/bin on
+# Linux (school machines, CI), Homebrew on macOS, or RVDIR from config/local.mk
 PREFIX        := riscv64-unknown-elf-
 
 AS            := $(TOOLCHAIN_DIR)/$(PREFIX)as
@@ -37,14 +41,25 @@ LD            := $(TOOLCHAIN_DIR)/$(PREFIX)ld
 OBJDUMP       := $(TOOLCHAIN_DIR)/$(PREFIX)objdump
 
 ## Flags
-ASFLAGS       := -march=rv32g -mabi=ilp32 -Ienv/common/rv32
+# The CPU implements RV32I + Zicsr only (no M, A, F, D or C extension).
+# Every step that builds code for it uses these flags, so an instruction the
+# CPU cannot run is a build error, not a silent restart at 0x1000.
+RV_ARCH       := -march=rv32i_zicsr -mabi=ilp32
 
-CFLAGS        := -Os -march=rv32i -mabi=ilp32 -mcmodel=medany -ffunction-sections -fdata-sections -g 
-CFLAGS_FEMTO  := -I$(FEMTO_DIR)/include -I$(FEMTO_DIR)/include/arch/riscv -DENV_FPGA=1
+ASFLAGS       := $(RV_ARCH) -Ienv/common/rv32
+
+CFLAGS        := -Os $(RV_ARCH) -mcmodel=medany -ffunction-sections -fdata-sections -g
+# libfemto headers (LIBFEMTO_DIR is set in config/directory.mk or local.mk).
+# -DLIBFEMTO tells the C code that crt.o provides _start (see invaders.c).
+LIBFEMTO_INC  ?= $(LIBFEMTO_DIR)/../include
+CFLAGS_FEMTO  := -I$(LIBFEMTO_INC) -I$(LIBFEMTO_INC)/arch/riscv -DENV_FPGA=1 -DLIBFEMTO=1
 
 LDFLAGS       :=
-LDFLAGS_FEMTO := -nodefaultlibs -nostartfiles -nostdlib -static -Wl,--nmagic -Wl,--gc-sections -L$(FEMTO_DIR)/lib -L$(FEMTO_DIR)/lib/cep_riscv
-LDFLAGS_ASM   := -b elf32-littleriscv
+# The link goes through gcc: without $(RV_ARCH) it would assume rv64 (lp64)
+# and pick the 64-bit libgcc, so the 32-bit objects could not be linked.
+LDFLAGS_FEMTO := $(RV_ARCH) -nodefaultlibs -nostartfiles -nostdlib -static -Wl,--nmagic -Wl,--gc-sections -L$(LIBFEMTO_DIR) -L$(LIBFEMTO_DIR)/cep_riscv
+# ld has no -march: -m elf32lriscv selects the 32-bit RISC-V target explicitly
+LDFLAGS_ASM   := -m elf32lriscv -b elf32-littleriscv
 
 ODFLAGS := --section=.text
 ODFLAGS += --section=.data
@@ -58,26 +73,30 @@ ODFLAGS += -s
 LDS_FEMTO := config/libfemto.ld
 LDS_ASM   := config/link.ld
 
-# Sources de libfemto
-FEMTO_OBJ_DIR := $(FEMTO_DIR)/build/obj/rv32i/env/cep_riscv
-FEMTO_LIB_DIR := $(FEMTO_DIR)/build/lib/rv32i
-#femtolibs := $(FEMTO_OBJ_DIR)/crt.o $(FEMTO_OBJ_DIR)/setup.o $(FEMTO_LIB_DIR)/libfemto.a
-
 # Selection des flags, outils et linker script on fonction de si on utilise libfemto ou non
 ifeq ($(LIB),libfemto)
   # libs    := $(femtolibs)
+  LDS     := $(LDS_FEMTO)
   CFLAGS  += $(CFLAGS_FEMTO)
-  LDFLAGS += $(LDFLAGS_FEMTO) -T $(LDS_FEMTO)
+  LDFLAGS += $(LDFLAGS_FEMTO) -T $(LDS)
   LD      := $(CC) # avec libfemto on link avec le frontend gcc et non directement avec ld
+  FEMTO_CHECK := check_libfemto
 else
   libs    :=
-  LDFLAGS += $(LDFLAGS_ASM) -T $(LDS_ASM)
+  LDS     := $(LDS_ASM)
+  LDFLAGS += $(LDFLAGS_ASM) -T $(LDS)
+  FEMTO_CHECK :=
 endif
 
 
 
 
 OBTOMEM := bin/objtomem.awk
+
+# make only compares file dates: it cannot see that a flag, the linker script
+# or objtomem.awk changed. Listing them as prerequisites makes such a change
+# rebuild the programs instead of reusing stale files from the cache.
+BUILD_DEPS := config/compile_RISCV.mk config/directory.mk $(wildcard config/local.mk)
 
 # Pas de fichier .s à la racine
 ifneq ($(wildcard *.s),)
@@ -144,7 +163,15 @@ $(SIM_DIR)/%: %.c $(MEM_DIR)/%.mem
 
 .PRECIOUS: $(MEM_DIR)/%.elf
 
-.PHONY: clean clean_femto realclean mem_files $(MEM_DIR)/prog.mem
+.PHONY: clean clean_femto realclean mem_files $(MEM_DIR)/prog.mem check_libfemto
+
+# Clear message instead of the linker's "cannot find crt.o"
+check_libfemto:
+	@if [ ! -f "$(LIBFEMTO_DIR)/libfemto.a" ] || [ ! -f "$(LIBFEMTO_DIR)/cep_riscv/crt.o" ]; then \
+	  echo "ERROR: libfemto not found in '$(LIBFEMTO_DIR)' (needs libfemto.a and cep_riscv/crt.o)."; \
+	  echo "       Set LIBFEMTO_DIR in config/local.mk: see config/local.mk.example."; \
+	  exit 1; \
+	fi
 
 #La libfemto est préinstallée sur nos postes
 #$(femtolibs):
@@ -152,19 +179,19 @@ $(SIM_DIR)/%: %.c $(MEM_DIR)/%.mem
 #	bin/rebuild_femto.sh ENV=ENV_FPGA
 #endif
 
-$(MEM_DIR)/%.o: %.c |$(MEM_DIR)
+$(MEM_DIR)/%.o: %.c $(BUILD_DEPS) |$(MEM_DIR)
 	$(call quiet-command,\
 	$(CC) $(CFLAGS) -c $< -o $@ , "  CC $(CC)  $(CFLAGS) -c -o $@  $<")
 
-$(MEM_DIR)/%.o: %.s |$(MEM_DIR)
+$(MEM_DIR)/%.o: %.s $(BUILD_DEPS) |$(MEM_DIR)
 	$(call quiet-command,\
 	$(AS) $(ASFLAGS) -o $@ $<, "  AS $(AS) $(ASFLAGS) -o $@     $<")
 
-$(MEM_DIR)/%.elf: $(MEM_DIR)/%.o $(femtolibs)
+$(MEM_DIR)/%.elf: $(MEM_DIR)/%.o $(femtolibs) $(LDS) $(BUILD_DEPS) | $(FEMTO_CHECK)
 	$(call quiet-command,\
 	$(LD) $(LDFLAGS) $< $(libs) -o $@ , "  LD $(LD)    $(LDFLAGS) -o $@ $(libs) $<")
 
-$(MEM_DIR)/%.mem: $(MEM_DIR)/%.elf |$(MEM_DIR)
+$(MEM_DIR)/%.mem: $(MEM_DIR)/%.elf $(OBTOMEM) |$(MEM_DIR)
 	$(call quiet-command,\
 	$(OBJDUMP) $(ODFLAGS) $< | awk -f $(OBTOMEM) > $@,)
 
@@ -183,9 +210,10 @@ clean:
 	@echo "Removing $(TMP_DIR) & $(LOG)"
 	@rm -rf $(TOCLEAN)
 
+# libfemto is prebuilt outside the repository (LIBFEMTO_DIR, often another
+# project's folder): never delete anything there.
 clean_femto:
-	@echo "Removing libfemto : $(FEMTO_DIR)/build"
-	@rm -rf  $(FEMTO_DIR)/build
+	@echo "libfemto is prebuilt in $(LIBFEMTO_DIR): nothing to clean"
 
 realclean: clean clean_femto
 
