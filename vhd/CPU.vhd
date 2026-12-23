@@ -32,7 +32,10 @@ entity CPU is
         mem_we      : out std_logic ;
         mem_ce      : out std_logic ;
         -- '1': the addressed slave cannot take a store now; a store
-        -- waits (mem_ce = mem_we = '0') until it drops (loads ignore it)
+        -- waits (mem_ce = mem_we = '0') until it drops (loads ignore it).
+        -- Not in the course's interface: added for the DDR stores
+        -- (BUGBUSTER Bug 20). Its default '0' keeps the course's benches,
+        -- which leave it unconnected, working unchanged.
         mem_busy    : in  std_logic := '0' ;
 
         -- Debug interface

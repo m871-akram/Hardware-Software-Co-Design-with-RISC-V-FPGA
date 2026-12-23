@@ -1,4 +1,5 @@
 # TAG = p_plic_claim
+# Listed in program/sequence_tag_local: needs this repo's vhd/IP_PLIC.vhd (acknowledge on a claim read only) and vhd/IP_CLINT.vhd (mtimecmp reset: with the kit's, MTIP is pending from boot and mip reads 0x880); fails with the course kit's.
 # PLIC claim register (0x0C200004) rules, checked by polling (MIE = 0):
 #  - a READ claims: it returns the source ID and clears that pending bit,
 #    exactly once per read;

@@ -1,4 +1,5 @@
 # TAG = ddr_stall
+# Listed in program/sequence_tag_local: needs this repo's vhd/bench/tb_autotest.vhd (its DDR test device and ddr_busy); fails with the course kit's.
 # Store back-pressure (CPU input mem_busy), as used by the DDR framebuffer
 # store path: PROC_AXI raises busy while its 16-entry store FIFO is full.
 # vhd/bench/tb_autotest.vhd has a DDR-like test device at 0x8000_0000

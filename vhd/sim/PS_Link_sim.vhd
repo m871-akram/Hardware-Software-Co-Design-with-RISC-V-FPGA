@@ -6,16 +6,18 @@
 -- In hardware, PS_Link manages DDR3 access and feeds pixel data to HDMI.
 -- In simulation we:
 --   1. Log every DDR write to sim/vram_writes.txt: "ADDR DATA\n" (hex)
---   2. Insert a FRAME_START N marker when the write address wraps back to
---      the framebuffer base (0x80000000), indicating a new frame is beginning.
+--   2. Write a "FRAME_TICK N" marker line every TICK_INTERVAL (4 ms) of
+--      simulated time, so scripts/render_frames.py can cut the log into
+--      frames (time-based: the program does not redraw at a fixed rate).
 --   3. Drive hdmi_r/g/b = 0, hdmi_ddr_valid = '0', hdmi_reset_mem_ack = '1'
 --      so PROC does not stall waiting for video handshakes.
 --   4. Drive ddr_busy like PROC_AXI's "store FIFO full" now and then: after
 --      every BUSY_EVERY-th DDR write, ddr_busy stays '1' for BUSY_CYCLES
 --      cycles (and during axi_rst), so the CPU's store stall (CPU_PC,
 --      S_ecriture_Mem, mem_busy) is exercised. A write offered while
---      ddr_busy = '1' would be lost in hardware: it is reported as an error
---      and not logged. Set BUSY_EVERY to 0 to turn the injection off.
+--      ddr_busy = '1' would be lost in hardware: it is reported with
+--      severity failure, which stops the simulation. Set BUSY_EVERY to 0 to
+--      turn the injection off.
 --
 -- Port interface MUST exactly match component PS_Link declared in PROC.vhd
 -- (the generics have defaults and are not in that component).

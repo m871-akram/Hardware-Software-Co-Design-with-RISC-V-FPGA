@@ -88,28 +88,28 @@ MUTANTS = [
     # --- program memory (RAM32) ------------------------------------------------
     ("M60", "vhd/RAM32.vhd", None, r"DATA_tmp\( 15 downto 8 \) <= di\( 7 downto 0 \);", "DATA_tmp( 15 downto 8 ) <= di( 15 downto 8 );", "SB to byte 1 stores the wrong byte", AUTOTEST),
     ("M61", "vhd/RAM32.vhd", None, r"DATA_tmp\( 31 downto 16 \) <= di\( 15 downto 0 \);", "DATA_tmp( 31 downto 16 ) <= di( 31 downto 16 );", "SH to offset 2 stores the wrong half", AUTOTEST),
-    # --- decode and CSR fixes of the audit (T6/T7/T8/T18) ----------------------
-    ("M70", "vhd/CPU_CSR.vhd", None, r"mstatus_d\(3\) <= mstatus_q\(7\);", "mstatus_d(3) <= '1';", "MRET ignores MPIE (MIE <- 1, the course simplification)", AUTOTEST),
-    ("M71", "vhd/CPU_CSR.vhd", None, r"mstatus_d\(7\) <= mstatus_q\(3\);", "null;", "trap entry does not save MIE into MPIE", AUTOTEST),
+    # --- decode and CSR fixes (BUGBUSTER Bugs 7, 8, 9, 11-13) -------------------
+    ("M70", "vhd/CPU_CSR.vhd", None, r"mstatus_d\(3\) <= '1';", "mstatus_d(3) <= mstatus_q(7);", "MRET copies MIE from bit 7 (RISC-V MPIE) instead of setting it (course F.4)", AUTOTEST),
+    ("M71", "vhd/CPU_CSR.vhd", None, r"mstatus_d\(3\) <= '0';", "mstatus_d(7) <= mstatus_q(3); mstatus_d(3) <= '0';", "trap entry also saves MIE into bit 7 (RISC-V MPIE, not the course)", AUTOTEST),
     ("M72", "vhd/CPU_PC.vhd", "S_Decode", r"state_d <= S_Pre_Fetch;", "state_d <= S_Error;", "FENCE restarts the program", AUTOTEST),
     ("M73", "vhd/CPU_PC.vhd", None, r'or csr = x"344";', 'or csr = x"342";', "CSR whitelist misses mip (0x344)", AUTOTEST),
-    ("M74", "vhd/CPU_CSR.vhd", None, r"if cmd\.MCAUSE_we = '1' then", "if irq = '1' then", "mcause written on every cycle with irq = 1 (no trap needed)", AUTOTEST),
+    ("M74", "vhd/CPU_CSR.vhd", None, r"if irq = '1' then", "if irq = '1' and mstatus_q(3) = '1' then", "mcause written only while MIE = 1, not on every irq (course §3.2.2)", AUTOTEST),
     ("M75", "vhd/CPU_PC.vhd", "S_Decode", r'if status\.IR\(14 downto 12\) = "000" then(\s*)-- FENCE', r'if true then\1-- FENCE', "FENCE decode ignores funct3 (FENCE.I runs as a no-op)", AUTOTEST),
     ("M76", "vhd/CPU_PC.vhd", "S_Decode", r'if status\.IR = x"30200073" then', 'if status.IR(31 downto 20) = x"302" then', "MRET matched on funct12 only (rd/rs1 fields ignored)", AUTOTEST),
-    ("M77", "vhd/CPU_PC.vhd", "S_Decode", r'if status\.IR = x"30200073" then', 'if true then', "every SYSTEM funct3=000 word runs as MRET (T6 reverted)", AUTOTEST),
-    ("M78", "vhd/CPU_PC.vhd", "S_Decode", r"elsif not CSR_implemented\(status\.IR\(31 downto 20\)\) then", "elsif false then", "unknown CSRs accepted again, read mepc (T7 reverted)", AUTOTEST),
-    ("M79", "vhd/CPU_PC.vhd", "S_Decode", r"(processeur bloqu\S*\s*)state_d <= S_Error;", r"\1null;", "reserved branch funct3 010/011 hangs again (T8 reverted)", AUTOTEST),
-    # --- store back-pressure (mem_busy) in S_ecriture_Mem (T21) ----------------
+    ("M77", "vhd/CPU_PC.vhd", "S_Decode", r'if status\.IR = x"30200073" then', 'if true then', "every SYSTEM funct3=000 word runs as MRET (Bug 7 reverted)", AUTOTEST),
+    ("M78", "vhd/CPU_PC.vhd", "S_Decode", r"elsif not CSR_implemented\(status\.IR\(31 downto 20\)\) then", "elsif false then", "unknown CSRs accepted again, read mepc (Bug 9 reverted)", AUTOTEST),
+    ("M79", "vhd/CPU_PC.vhd", "S_Decode", r"(processeur bloqu\S*\s*)state_d <= S_Error;", r"\1null;", "reserved branch funct3 010/011 hangs again (Bug 8 reverted)", AUTOTEST),
+    # --- store back-pressure (mem_busy) in S_ecriture_Mem (Bug 20) -------------
     ("M80", "vhd/CPU_PC.vhd", "S_ecriture_Mem", r"if mem_busy = '1' then", "if false then", "store ignores mem_busy (issued while the DDR store FIFO is full: lost)", AUTOTEST),
     ("M81", "vhd/CPU_PC.vhd", "S_ecriture_Mem", r"state_d <= S_ecriture_Mem;", "cmd.mem_ce <= '1'; cmd.mem_we <= '1'; state_d <= S_ecriture_Mem;", "store offered on every cycle while mem_busy = 1 (then once more when it falls)", AUTOTEST),
     ("M82", "vhd/CPU_PC.vhd", "S_lecture_Mem", r"cmd\.mem_ce <= '1';\s*cmd\.mem_we <= '0';\s*state_d <= S_charger_Mem;", "cmd.mem_we <= '0'; if mem_busy = '1' then state_d <= S_lecture_Mem; else cmd.mem_ce <= '1'; state_d <= S_charger_Mem; end if;", "loads wait for mem_busy too", AUTOTEST),
-    ("M83", "vhd/CPU_PC.vhd", "S_ecriture_Mem", r"if mem_busy = '1' then", "if mem_busy = '1' and status.IT then cmd.cs.MCAUSE_we <= '1'; state_d <= S_IT; elsif mem_busy = '1' then", "interrupt taken while a store waits (the store is dropped)", AUTOTEST),
+    ("M83", "vhd/CPU_PC.vhd", "S_ecriture_Mem", r"if mem_busy = '1' then", "if mem_busy = '1' and status.IT then state_d <= S_IT; elsif mem_busy = '1' then", "interrupt taken while a store waits (the store is dropped)", AUTOTEST),
     # --- trap entry / MRET / FENCE details ---------------------------------------
-    ("M84", "vhd/CPU_CSR.vhd", None, r"mstatus_d\(7\) <= '1';", "null;", "MRET does not set MPIE back to 1", AUTOTEST),
-    ("M85", "vhd/CPU_PC.vhd", "S_IT", r"cmd\.cs\.MSTATUS_mie_reset <= '1';", "cmd.cs.MSTATUS_mie_reset <= '1'; cmd.cs.MCAUSE_we <= '1';", "mcause latched again in S_IT, one cycle after the trap decision (0 if irq fell meanwhile)", AUTOTEST),
+    ("M84", "vhd/CPU_CSR.vhd", None, r"mstatus_d\(3\) <= '1';", "mstatus_d(3) <= '1'; mstatus_d(7) <= '1';", "MRET also sets bit 7 (RISC-V MPIE <- 1, not the course)", AUTOTEST),
+    ("M85", "vhd/CPU_CSR.vhd", None, r"mcause_d <= mcause;", "mcause_d <= mcause; else mcause_d <= (others => '0');", "mcause follows irq: cleared as soon as irq falls (the handler can read 0)", AUTOTEST),
     ("M86", "vhd/CPU_PC.vhd", "S_Decode", r"cmd\.PC_we <= '1';(\s*state_d <= S_Pre_Fetch;)", r"null;\1", "FENCE does not advance the PC (runs forever)", AUTOTEST),
     # --- PLIC (IP_PLIC) ----------------------------------------------------------
-    ("M90", "vhd/IP_PLIC.vhd", None, r"if we = '0' then", "if true then", "a WRITE to claim/complete acknowledges too (T11 reverted)", AUTOTEST),
+    ("M90", "vhd/IP_PLIC.vhd", None, r"if we = '0' then", "if true then", "a WRITE to claim/complete acknowledges too (Bug 16 reverted)", AUTOTEST),
     ("M91", "vhd/IP_PLIC.vhd", None, r"elsif claim_id = ID_PUSH then", "end if; if ( PLIC_pending_q(ID_PUSH) and PLIC_enable_q(ID_PUSH) ) = '1' then", "one claim read acknowledges two sources (UART claimed: a pending button is cleared too)", AUTOTEST),
     ("M92", "vhd/IP_PLIC.vhd", None, r"PLIC_pending_d\(ID_PUSH\) <= '0';", "null;", "claiming the button does not clear its pending bit", AUTOTEST),
     ("M93", "vhd/IP_PLIC.vhd", None, r"if push = '1' and push_q = '0' then", "if push = '1' then", "level-triggered gateway: pending set on every cycle the button line is high", AUTOTEST),

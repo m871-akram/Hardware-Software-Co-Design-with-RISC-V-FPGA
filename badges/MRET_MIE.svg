@@ -10,8 +10,8 @@
     <rect width="125" height="20" fill="url(#s)"/>
   </g>
   <g fill="#fff" text-anchor="middle" font-family="DejaVu Sans,Verdana,Geneva,sans-serif" font-size="11">
-    <text x="33" y="15" fill="#010101" fill-opacity=".3">invaders</text>
-    <text x="33" y="14">invaders</text>
+    <text x="33" y="15" fill="#010101" fill-opacity=".3">MRET_MIE</text>
+    <text x="33" y="14">MRET_MIE</text>
     <text x="95" y="15" fill="#010101" fill-opacity=".3">passing</text>
     <text x="95" y="14">passing</text>
   </g>

@@ -219,7 +219,7 @@ architecture arch_imp of HDMI_AXI is
 		  signal word_ok : std_logic;  -- fifo_dout holds a word whose 2 pixels are not both shown yet
 		  signal take : std_logic;     -- one pixel is consumed (ack) this cycle
 		  signal rd_en : std_logic;
-		  signal pix_rst : std_logic;  -- pixel-side reset (AXI reset, or HDMI reset_mem which also empties the FIFO)
+		  signal pix_rst : std_logic;  -- pixel-side reset: HDMI reset_mem, which also empties the FIFO
 		  signal odd_dout : std_logic_vector(31 downto 0);
 
 		  signal reset_mem_ack_d : std_logic;
@@ -336,7 +336,13 @@ begin
 		  -- the whole picture slipped one pixel to the right.)
 		  pixel <= fifo_dout(31 downto 0) when odd = '0' else fifo_dout(63 downto 32);
 
-		  pix_rst <= '1' when s00_axi_aresetn = '0' or reset_mem = '1' else '0';
+		  -- Only reset_mem: it is on pixel_clk (it comes from HDMI_simple) and it
+		  -- is the FIFO's own reset, so the prefetch state is cleared exactly when
+		  -- the FIFO is emptied. s00_axi_aresetn is on the AXI clock: using it here
+		  -- was an unsynchronized clock crossing. It is never low on its own
+		  -- anyway: PROC drives PS_Link's axi_rst (aresetn = not axi_rst) and
+		  -- HDMI_simple's rst from the same rst_axi, and reset_mem follows rst.
+		  pix_rst <= reset_mem;
 		  take <= ack and word_ok;
 		  rd_en <= '1' when pix_rst = '0' and fifo_empty = '0'
 		                    and (word_ok = '0' or (take = '1' and odd = '1')) else '0';

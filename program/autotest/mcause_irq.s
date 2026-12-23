@@ -22,9 +22,12 @@
 wait:
     j     wait
 handler:
+    # Read mcause before disarming the timer: mcause follows irq (course
+    # 3.2.2), and a CPU that registers irq (course 5.4) but not the cause
+    # writes it one cycle late, so a read after the disarm could see 0.
+    csrrs x5, mcause, x0
     addi  x3, x0, -1
     sw    x3, 4(x2)            # disarm the timer
-    csrrs x5, mcause, x0
     srli  x31, x5, 31          # 00000001: mcause bit 31 = 1 (an interrupt)
 done:
     j     done

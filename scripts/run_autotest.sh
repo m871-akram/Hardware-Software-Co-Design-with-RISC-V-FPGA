@@ -5,11 +5,17 @@
 # Generates SVG badges in badges/ reflecting each test result.
 #
 # Usage:
-#   bash scripts/run_autotest.sh          # run all tests from sequence_tag
+#   bash scripts/run_autotest.sh          # run the tests of program/sequence_tag
+#                                         # and program/sequence_tag_local
 #   bash scripts/run_autotest.sh add      # run single test (badges untouched)
+#   TAG_LISTS=program/sequence_tag bash scripts/run_autotest.sh
+#                                         # only the course's list (badges
+#                                         # untouched)
 #
-# The cache location comes from config/directory.mk (set CEP_TMP_DIR to
-# override it, e.g. to run two checkouts side by side).
+# The cache location comes from config/directory.mk. To run two checkouts side
+# by side, give each its own cache: export CEP_TMP_DIR=/some/dir/.CEPcache
+# (a folder used only for that: 'make clean' deletes the build's folders in it,
+# then the folder itself if nothing else is left).
 # =============================================================================
 set -e
 
@@ -26,7 +32,11 @@ if [ -z "$TMP_DIR" ]; then
 fi
 SIM_DIR="$TMP_DIR/sim"
 BADGES_DIR="$PROJECT_ROOT/badges"
-RESULTS_TMP=$(mktemp /tmp/autotest_results.XXXXXX)
+RESULTS_TMP=$(mktemp "${TMPDIR:-/tmp}/autotest_results.XXXXXX")
+# removed on any exit, including Ctrl-C or a kill from scripts/mutation/
+trap 'rm -f "$RESULTS_TMP"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 PASSED=0
 FAILED=0
 TIMEOUT=0
@@ -165,20 +175,40 @@ if [ -n "$1" ]; then
     badge=$(echo "${raw_tag:-$1}" | tr '[:lower:]' '[:upper:]')
     TESTS=("${badge}:$1")
 else
-    while IFS= read -r tag; do
-        tag=$(echo "$tag" | sed 's/#.*//;s/^[[:space:]]*//;s/[[:space:]]*$//')
-        [ -z "$tag" ] && continue
-        tag_lower=$(echo "$tag" | tr '[:upper:]' '[:lower:]')
-        tag_upper=$(echo "$tag" | tr '[:lower:]' '[:upper:]')
-        for f in program/autotest/*.s; do
-            fname=$(basename "$f" .s)
-            file_tag=$(grep -i '^\s*#.*TAG\s*=\s*' "$f" 2>/dev/null | head -1 \
-                | sed 's/.*=\s*//' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
-            if [ "$file_tag" = "$tag_lower" ]; then
-                TESTS+=("${tag_upper}:${fname}")
+    # Read the TAG line of every test once: "tag filename" per line.
+    TAGMAP=""
+    for f in program/autotest/*.s; do
+        file_tag=$(grep -i -m1 '^\s*#.*TAG\s*=\s*' "$f" 2>/dev/null \
+            | sed 's/.*=\s*//' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+        TAGMAP="$TAGMAP$file_tag $(basename "$f" .s)
+"
+    done
+    # program/sequence_tag: the list the course's validation tool reads.
+    # program/sequence_tag_local: tests of this repo's own changes (see its header).
+    for list in ${TAG_LISTS:-program/sequence_tag program/sequence_tag_local}; do
+        if [ ! -f "$list" ]; then
+            echo "ERROR: tag list '$list' not found" >&2
+            exit 2
+        fi
+        while IFS= read -r tag; do
+            tag=$(echo "$tag" | sed 's/#.*//;s/^[[:space:]]*//;s/[[:space:]]*$//')
+            [ -z "$tag" ] && continue
+            tag_lower=$(echo "$tag" | tr '[:upper:]' '[:lower:]')
+            tag_upper=$(echo "$tag" | tr '[:lower:]' '[:upper:]')
+            n=0
+            while read -r file_tag fname; do
+                if [ -n "$fname" ] && [ "$file_tag" = "$tag_lower" ]; then
+                    TESTS+=("${tag_upper}:${fname}")
+                    n=$((n + 1))
+                fi
+            done <<< "$TAGMAP"
+            # a typo in a list or in a TAG line must not drop a test silently
+            if [ "$n" -eq 0 ]; then
+                echo "ERROR: $list lists '$tag', but no program/autotest/*.s has the TAG $tag_lower" >&2
+                exit 2
             fi
-        done
-    done < program/sequence_tag
+        done < "$list"
+    done
 fi
 
 # A missing toolchain would turn every test into a bare COMPILE ERROR (make's
@@ -262,9 +292,10 @@ if [ -n "$ERRORS" ]; then
 fi
 
 # ── Step 5: Generate SVG badges (full runs only) ─────────────────────────
-# A single-test run must not rewrite the committed badges: they describe the
-# whole suite. Only results that were really simulated get a badge.
-if [ -z "$1" ]; then
+# A single-test run or a TAG_LISTS run must not rewrite the committed badges:
+# they describe the whole suite, both lists. An empty TAG_LISTS is a full run.
+# Only results that were really simulated get a badge.
+if [ -z "$1" ] && [ -z "$TAG_LISTS" ]; then
     echo ""
     echo "=== Generating badges ==="
     mkdir -p "$BADGES_DIR"

@@ -14,13 +14,16 @@
 # scripts/mutation/mutate.py (python3 scripts/mutation/mutate.py --table).
 #
 # Usage:
-#   bash scripts/mutation/run_mutants.sh [-j N] [-k] [ID ...]
+#   bash scripts/mutation/run_mutants.sh [-j N] [-k] [-n] [ID ...]
 #     (no ID)  ORIG, then every mutant of the table
-#     ID ...   only these mutants; ORIG = the unmodified design
+#     ID ...   ORIG, then only these mutants (ORIG = the unmodified design)
 #     -j N     run N mutants at a time (default 1); one run = one full suite
 #     -k       keep the work directory (copies, logs) and print its path
-#   ORIG must pass every test; when it is in the list it runs first, alone,
-#   and the campaign stops if it fails (a failing design kills every mutant).
+#     -n       no baseline: skip ORIG (faster, but see below)
+#   ORIG must pass every test: it runs first, alone, and the campaign stops if
+#   it fails. Without that baseline a test that fails on the real design would
+#   "kill" every mutant, so -n is only for re-running mutants right after a
+#   campaign that checked ORIG.
 #   Each mutant runs in its own temporary copy of the repository with its own
 #   CEP_TMP_DIR: runs never share files and your checkout is never modified.
 #   Its suite is the autotest suite (scripts/run_autotest.sh) or, for logic the
@@ -38,11 +41,12 @@
 
 usage() {
     cat <<'EOF_USAGE'
-usage: bash scripts/mutation/run_mutants.sh [-j N] [-k] [ID ...]
+usage: bash scripts/mutation/run_mutants.sh [-j N] [-k] [-n] [ID ...]
   (no ID)  ORIG, then every mutant of scripts/mutation/mutate.py
-  ID ...   only these mutants; ORIG = the unmodified design
+  ID ...   ORIG, then only these mutants (ORIG = the unmodified design)
   -j N     run N mutants at a time (default 1)
   -k       keep the work directory (copies, logs) and print its path
+  -n       skip the ORIG baseline (a failing design would kill every mutant)
 List of mutants: python3 scripts/mutation/mutate.py --table
 EOF_USAGE
 }
@@ -53,10 +57,12 @@ MUT="$ROOT/scripts/mutation/mutate.py"
 
 JOBS=1
 KEEP=0
-while getopts "j:kh" opt; do
+NO_ORIG=0
+while getopts "j:knh" opt; do
     case $opt in
         j) JOBS=$OPTARG ;;
         k) KEEP=1 ;;
+        n) NO_ORIG=1 ;;
         h) usage; exit 0 ;;
         *) usage; exit 2 ;;
     esac
@@ -77,7 +83,7 @@ done
 
 # ── Mutant list ─────────────────────────────────────────────────────────────
 if [ $# -eq 0 ]; then
-    IDS="ORIG $(python3 "$MUT" --list)" || exit 2
+    IDS="$(python3 "$MUT" --list)" || exit 2     # ORIG is added below unless -n
 else
     IDS="$*"
 fi
@@ -99,6 +105,11 @@ for id in $IDS; do
         case " $ALL_SUITES " in *" $w "*) ;; *) ALL_SUITES="$ALL_SUITES $w" ;; esac
     done
 done
+# The baseline always runs, unless -n: KILLED only means something if the
+# unmodified design passes the same suites.
+if [ "$NO_ORIG" -eq 0 ]; then
+    RUN_ORIG=1
+fi
 # ORIG alone checks every suite of the table; otherwise the suites in use
 if [ -z "$ALL_SUITES" ]; then
     for id in $(python3 "$MUT" --list); do
@@ -152,7 +163,9 @@ run_suite() {
     : > "$log.res"
     for w in $suites; do
         if [ "$w" = autotest ]; then
-            (cd "$dir/repo" && CEP_TMP_DIR="$dir/cache/.CEPcache" \
+            # own TMPDIR: the runner's temporary files stay inside this copy
+            mkdir -p "$dir/tmp"
+            (cd "$dir/repo" && CEP_TMP_DIR="$dir/cache/.CEPcache" TMPDIR="$dir/tmp" \
                 bash scripts/run_autotest.sh) > "$log.autotest.log" 2>&1 &
             child=$!
             wait "$child"

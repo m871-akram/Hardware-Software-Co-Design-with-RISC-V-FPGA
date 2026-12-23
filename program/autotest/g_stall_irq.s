@@ -1,4 +1,5 @@
 # TAG = g_stall_irq
+# Listed in program/sequence_tag_local: needs this repo's vhd/bench/tb_autotest.vhd (its DDR test device and ddr_busy); fails with the course kit's.
 # An interrupt that becomes pending while the CPU waits on a store to the
 # DDR (mem_busy = '1', CPU_PC state S_ecriture_Mem) is taken only once that
 # store is done: the store is made exactly once, and mepc is the instruction

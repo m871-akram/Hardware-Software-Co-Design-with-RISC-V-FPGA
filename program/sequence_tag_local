@@ -1,0 +1,39 @@
+# Tests of this repository's own changes and choices. scripts/run_autotest.sh
+# and CI run them together with program/sequence_tag. They are kept out of
+# sequence_tag, the list the course's validation tool reads (CEP_cdc annex
+# A.2.2): the staff run the tags of sequence_tag on their own processors,
+# peripherals and bench, where these tests fail or check a case the course
+# text does not settle.
+#
+# The other direction is not covered: the grader may build the staff's own
+# tests with this repo's vhd/IP_CLINT.vhd and vhd/IP_PLIC.vhd (BUGBUSTER
+# Bug 28).
+#
+# Need this repo's vhd/IP_CLINT.vhd (RISC-V cause codes, mtimecmp reset value)
+MCAUSE_TIMER
+MCAUSE_EXT
+P_TIMER_BOOT
+M_TIMER_CMP
+M_IRQ_PRIORITY
+# Need this repo's vhd/IP_PLIC.vhd (acknowledge on a claim read only)
+PLIC_LOST
+# Need this repo's vhd/IP_PLIC.vhd and vhd/IP_CLINT.vhd (with the kit's
+# IP_CLINT, MTIP is pending from boot, and these tests read the whole mip)
+P_PLIC_CLAIM
+P_PLIC_DESYNC
+M_PLIC_TWO
+# Need this repo's vhd/bench/tb_autotest.vhd (the DDR test device and ddr_busy)
+DDR_STALL
+G_STALL_IRQ
+# A choice beyond the course text: FENCE runs as a no-op. FENCE is not in the
+# course's instruction list, so a course processor restarts at 0x1000 on it.
+FENCE
+# A case the course text does not cover: a CSR instruction that names a CSR
+# number annex F.3 does not list restarts at 0x1000 here, like an
+# unimplemented instruction.
+CSR_UNKNOWN
+# An mcause timing the course text does not pin: this CPU writes mcause in
+# step with the cause it copies. A CPU that registers irq (section 5.4) but
+# not the cause (figure 5) writes mcause = 0 one cycle after irq falls, and
+# this test can read that 0.
+C_MCAUSE_WINDOW

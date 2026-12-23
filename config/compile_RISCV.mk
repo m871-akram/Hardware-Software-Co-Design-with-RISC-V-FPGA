@@ -228,11 +228,19 @@ $(TMP_DIR)/prog: force |$(TMP_DIR)
 
 
 ## Cleaning
-TOCLEAN  := $(TMP_DIR) $(LOG) $(suffix $(TMP_DIR))
+# Only what the build creates. TMP_DIR should hold nothing but the cache
+# (CEP_TMP_DIR): its build folders are deleted, the vhd and config entries
+# and the root .CEPcache only if they are links, and the folder itself only
+# if it is then empty.
+TOCLEAN  := $(SIM_DIR) $(BIT_DIR) $(MEM_DIR) $(SYN_DIR) $(MUT_DIR) \
+            $(TMP_DIR)/prog $(LOG)
 
 clean:
-	@echo "Removing $(TMP_DIR) & $(LOG)"
+	@echo "Removing the build files in $(TMP_DIR) & $(LOG)"
 	@rm -rf $(TOCLEAN)
+	@for l in $(TMP_DIR)/$(VHD_DIR) $(TMP_DIR)/$(CFG_DIR) .CEPcache; do \
+		if [ -L "$$l" ]; then rm -f "$$l"; fi; done
+	@-rmdir $(TMP_DIR) 2>/dev/null || true
 
 # libfemto is prebuilt outside the repository (LIBFEMTO_DIR, often another
 # project's folder): never delete anything there.

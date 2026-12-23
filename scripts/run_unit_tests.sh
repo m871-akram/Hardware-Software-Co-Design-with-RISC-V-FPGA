@@ -24,7 +24,9 @@
 #
 # Exit status: 0 if every bench passed (or there is none), 1 otherwise.
 # Environment: GHDL (default ghdl), UNIT_WORK_DIR (default ghdl_work/unit),
-#   UNIT_TIMEOUT (seconds per bench run, default 600; used if `timeout` exists)
+#   UNIT_TIMEOUT (seconds of real time per bench run, default 1200; used if
+#   `timeout` exists. The slowest bench, tb_hdmi_align, needs about 3 min of
+#   CPU, more on a loaded machine)
 # =============================================================================
 
 cd "$(dirname "$0")/.." || exit 1     # repository root
@@ -33,7 +35,12 @@ GFLAGS="--std=08 -frelaxed"
 ROOT=$(pwd)
 UNIT_DIR=vhd/bench/unit
 WORK_ROOT=${UNIT_WORK_DIR:-$ROOT/ghdl_work/unit}
-UNIT_TIMEOUT=${UNIT_TIMEOUT:-600}
+UNIT_TIMEOUT=${UNIT_TIMEOUT:-1200}
+# Ctrl-C stops the whole run at once. A kill (SIGTERM) of this script takes
+# effect when the bench in progress ends (at most UNIT_TIMEOUT seconds): kill
+# the bench too to stop at once.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 case "$WORK_ROOT" in /*) ;; *) WORK_ROOT="$ROOT/$WORK_ROOT" ;; esac
 
@@ -44,7 +51,15 @@ if ! command -v "$GHDL" >/dev/null 2>&1; then
     exit 1
 fi
 TIMEOUT_CMD=
-if command -v timeout >/dev/null 2>&1; then TIMEOUT_CMD="timeout $UNIT_TIMEOUT"; fi
+if command -v timeout >/dev/null 2>&1; then
+    # --foreground keeps the bench in the terminal's process group, so that
+    # Ctrl-C reaches it (plain timeout moves it to a group of its own)
+    if timeout --foreground 1 true 2>/dev/null; then
+        TIMEOUT_CMD="timeout --foreground $UNIT_TIMEOUT"
+    else
+        TIMEOUT_CMD="timeout $UNIT_TIMEOUT"
+    fi
+fi
 
 # ── Bench list ─────────────────────────────────────────────────────────────
 BENCHES=()

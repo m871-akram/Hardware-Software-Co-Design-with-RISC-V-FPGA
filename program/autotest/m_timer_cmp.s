@@ -1,4 +1,5 @@
 # TAG = m_timer_cmp
+# Listed in program/sequence_tag_local: needs this repo's vhd/IP_CLINT.vhd (cause codes 7 and 11, mtimecmp reset); fails with the course kit's.
 # The timer interrupt is pending while mtime >= mtimecmp (RISC-V privileged
 # spec, "Machine Timer Registers"): greater OR EQUAL, not just greater.
 # A one-cycle difference is hard to see from a program, so the test uses the
@@ -7,7 +8,10 @@
 # mtime (2^64-1-c ... 2^64-1); with a strict ">" it would be set for c.
 # Each sweep sets mtime = 2^64-1-k for k = 0..23 and samples mip.MTIP once,
 # always at the same time after the store; it counts the samples that saw
-# MTIP set. The count does not depend on the CPU's exact timing.
+# MTIP set. If mtime has advanced by d cycles when MTIP is sampled, the
+# second sweep counts k = d..d+5, so the count holds for any d <= 18
+# (today d = 1); a slower path from the store to mip would need a longer
+# sweep.
 # Polling only (mie = 0): no trap is taken.
     .text
     lui   x7, 0x0200C

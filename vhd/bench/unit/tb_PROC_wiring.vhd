@@ -46,11 +46,9 @@
 --     ports) into the signals of tb_PROC_wiring_pkg;
 --   - C_PS_Link_inst -> a stand-in that drives PS_Link's HDMI outputs like
 --     vhd/sim/PS_Link_sim.vhd (which would overwrite sim/vram_writes.txt),
---     and copies axi_clk, axi_rst and hdmi_reset_mem. Its explicit port map
---     lists only the ports used here: the others (ddr_busy, and any port added
---     to PS_Link later) are left open. An open ddr_busy ('U') is harmless:
---     PROC passes it to the CPU (mem_busy) only for an address in the DDR
---     range, and the CPU, which runs no program, stays at its reset vector;
+--     holds ddr_busy at '1' (PROC_AXI's store FIFO always full), and copies
+--     axi_clk, axi_rst and hdmi_reset_mem. Its explicit port map lists only
+--     the ports used here: any port added to PS_Link later is left open;
 --   - C_RAM_PROG -> the real RAM32, but 4 KiB instead of 32 KiB, and empty
 --     (FILE_PROG "none": the CPU just loops through its error state). The
 --     32 KiB RAM needs "--max-stack-alloc=512" at run time (see
@@ -93,13 +91,25 @@
 --      CLINT see the same rst (the one whose release (a) and (b) time); they
 --      and PS_Link's axi_clk run on clk_proc; HDMI_simple runs on the board
 --      clock.
+--  (i) at every instant: PROC's MMCM is fed by the board clock and is never
+--      held in reset, and PS_Link's hdmi_pixel_clk is HDMI_simple's pixel
+--      clock (the read clock of the HDMI FIFO).
+--  (j) at every instant: the CPU's mem_busy is '0' whenever its mem_addr is
+--      outside the DDR range (0x8000_0000 - 0x8FFF_FFFF), although ddr_busy
+--      is always '1': PROC must stall only the stores to the DDR. The CPU
+--      fetches through the program RAM all along (it ignores mem_busy there),
+--      so this is checked at every address it puts out. With no program, the
+--      CPU puts out only 0x0 and about 0x1000: only the lower bound of the DDR
+--      decode is exercised, not DDR_HIGH (no slave lies above it).
 -- Not checked: C_SWITCH_SYNC's rst (no debounce on the switches, so it is
 -- unused) and the reset of the pppp edge detector (rst and rst_axi are both
 -- asserted whenever it matters): neither is observable here; C_RAM_PROG's
 -- clock; the BUFG (clk_gen and clk_proc carry the same values in simulation);
--- PROC's MMCM settings (the model makes 100 MHz whatever they say); the store
--- back-pressure path (mem_busy; ddr_busy is left open); and the board
--- debounce time (1_000_000 cycles; 16 in simulation).
+-- PROC's MMCM settings (the model makes 100 MHz whatever they say); the DDR
+-- side of the store back-pressure (mem_busy = ddr_busy for a store to the DDR:
+-- the CPU runs no program here, so it never stores; scripts/run_sim.sh checks
+-- it, PS_Link_sim stops on a store offered while ddr_busy = '1'); and the
+-- board debounce time (1_000_000 cycles; 16 in simulation).
 -- =============================================================================
 
 library ieee;
@@ -130,6 +140,10 @@ package tb_PROC_wiring_pkg is
     signal p_axi_rst   : std_logic;              -- PS_Link's axi_rst
     signal p_reset_mem : std_logic;              -- PS_Link's hdmi_reset_mem
     signal p_hdmi_rst  : std_logic;              -- HDMI_simple's rst
+    signal p_mmcm_clkin, p_mmcm_rst : std_logic;  -- CLKIN1 and RST of PROC's MMCM
+    signal p_ps_pixclk, p_hdmi_pixclk : std_logic; -- PS_Link's hdmi_pixel_clk, HDMI_simple's out_pixel_clk
+    signal p_mem_addr  : waddr;                  -- the CPU's mem_addr output
+    signal p_mem_busy  : std_logic;              -- the CPU's mem_busy input
 end package;
 
 
@@ -186,6 +200,8 @@ begin
     CLKFBOUT   <= c;
     LOCKED     <= lock_ctl;
     p_clk_proc <= c;
+    p_mmcm_clkin <= CLKIN1;
+    p_mmcm_rst <= RST;
 end architecture;
 
 
@@ -194,8 +210,8 @@ use ieee.std_logic_1164.all;
 use work.tb_PROC_wiring_pkg.all;
 
 -- Stand-in for PS_Link: drives the HDMI-side outputs like PS_Link_sim (no
--- pixels, reset_mem always acknowledged) and copies its AXI clock and the two
--- resets.
+-- pixels, reset_mem always acknowledged), keeps ddr_busy at '1' and copies its
+-- AXI clock and the two resets.
 entity tb_PROC_wiring_pslink is
     port (
         axi_clk            : in  std_logic;
@@ -205,12 +221,15 @@ entity tb_PROC_wiring_pslink is
         hdmi_b             : out std_logic_vector(7 downto 0);
         hdmi_ddr_valid     : out std_logic;
         hdmi_reset_mem     : in  std_logic;
-        hdmi_reset_mem_ack : out std_logic
+        hdmi_reset_mem_ack : out std_logic;
+        hdmi_pixel_clk     : in  std_logic;
+        ddr_busy           : out std_logic
     );
 end entity;
 
 architecture stand_in of tb_PROC_wiring_pslink is
 begin
+    ddr_busy           <= '1';   -- (j): only stores to the DDR may wait on it
     hdmi_r             <= (others => '0');
     hdmi_g             <= (others => '0');
     hdmi_b             <= (others => '0');
@@ -220,6 +239,7 @@ begin
     p_axi_clk   <= axi_clk;
     p_axi_rst   <= axi_rst;
     p_reset_mem <= hdmi_reset_mem;
+    p_ps_pixclk <= hdmi_pixel_clk;
 end architecture;
 
 
@@ -260,8 +280,10 @@ end entity;
 
 architecture spy of tb_PROC_wiring_cpu is
 begin
-    p_clk_cpu <= clk;
-    p_rst_cpu <= rst;
+    p_clk_cpu  <= clk;
+    p_rst_cpu  <= rst;
+    p_mem_addr <= mem_addr;
+    p_mem_busy <= mem_busy;
 
     ip : entity work.CPU
         generic map (RESET_VECTOR => RESET_VECTOR, INTERRUPT_VECTOR => INTERRUPT_VECTOR,
@@ -492,6 +514,7 @@ architecture spy of tb_PROC_wiring_hdmi is
 begin
     p_hdmi_clk <= clk;
     p_hdmi_rst <= rst;
+    p_hdmi_pixclk <= out_pixel_clk;
 
     ip : entity work.HDMI_simple
         port map (clk => clk, rst => rst, channel_n => channel_n, channel_p => channel_p,
@@ -545,7 +568,9 @@ configuration tb_PROC_wiring_cfg of PROC is
                     hdmi_b             => hdmi_b,
                     hdmi_ddr_valid     => hdmi_ddr_valid,
                     hdmi_reset_mem     => hdmi_reset_mem,
-                    hdmi_reset_mem_ack => hdmi_reset_mem_ack
+                    hdmi_reset_mem_ack => hdmi_reset_mem_ack,
+                    hdmi_pixel_clk     => hdmi_pixel_clk,
+                    ddr_busy           => ddr_busy
                 );
         end for;
         for C_HDMI_simple : HDMI_simple
@@ -624,6 +649,8 @@ architecture bench of tb_PROC_wiring is
         end function;
     end protected body;
     shared variable errors : counter_t;
+    -- (j) instants checked with ddr_busy = '1' and a non-DDR mem_addr
+    shared variable busy_checks : counter_t;
 
     -- A time in ns with one decimal, for messages (clk_proc edges fall on x.5 ns)
     function ns_image(tm : time) return string is
@@ -772,7 +799,8 @@ begin
     begin
         wait on p_clk_proc, clk, p_clk_pin, p_clk_led, p_clk_plic, p_clk_cpu, p_clk_clint, p_clk_bus,
                 p_axi_clk, p_hdmi_clk, p_rst_pin, p_rst_led, p_rst_plic, p_rst_cpu, p_rst_clint,
-                p_rst_bus, p_axi_rst, p_hdmi_rst, p_reset_mem, p_pin, rst_at_edge;
+                p_rst_bus, p_axi_rst, p_hdmi_rst, p_reset_mem, p_pin, rst_at_edge,
+                p_mmcm_clkin, p_mmcm_rst, p_ps_pixclk, p_hdmi_pixclk, p_mem_addr, p_mem_busy;
         if now > 0 ns then
             -- (h) one rst for the whole CPU side
             check(p_rst_led = p_rst_pin and p_rst_plic = p_rst_pin and p_rst_cpu = p_rst_pin and
@@ -795,6 +823,18 @@ begin
                   "at " & ns_image(now) & " HDMI_simple's clk (" & to_string(p_hdmi_clk) &
                   ") is not the board clock (" & to_string(clk) & "): its MMCM (ClockGenApprox)" &
                   " expects 125 MHz");
+            check(p_mmcm_clkin = clk and p_mmcm_rst = '0', "at " & ns_image(now) &
+                  " PROC's MMCM is not fed by the board clock, or is held in reset");
+            check(p_ps_pixclk = p_hdmi_pixclk, "at " & ns_image(now) &
+                  " PS_Link's hdmi_pixel_clk is not HDMI_simple's pixel clock");
+            -- (j) ddr_busy is '1' all along: only an address in the DDR may see it
+            if not is_X(p_mem_addr) and
+               (unsigned(p_mem_addr) < x"8000_0000" or unsigned(p_mem_addr) > x"8FFF_FFFF") then
+                busy_checks.inc;
+                check(p_mem_busy = '0', "at " & ns_image(now) & " the CPU's mem_busy = '" &
+                      to_string(p_mem_busy) & "' for mem_addr = 0x" & to_hstring(p_mem_addr) &
+                      ", outside the DDR: PROC must pass ddr_busy on for DDR addresses only");
+            end if;
             -- (d) the raster is held in reset whenever the DDR reader is
             if p_axi_rst = '1' then
                 check(p_hdmi_rst = '1', "at " & ns_image(now) & " axi_rst = '1' but HDMI_simple's rst = '" &
@@ -972,8 +1012,15 @@ begin
         buttons("000", 80);
         check(pppp_pulses = pulses0 + 2, "a press of button 2 did not give exactly one pppp pulse");
         check(pin_btn_changes = btn0 + 4, "IP_PIN did not show the press and release of button 2");
+
+        -- A clean press and release of button 0: every button must reach the
+        -- button interrupt (pppp), not only buttons 1 and 2
+        buttons("001", 80);
+        buttons("000", 80);
+        check(pppp_pulses = pulses0 + 3, "a press of button 0 did not give exactly one pppp pulse");
+        check(pin_btn_changes = btn0 + 6, "IP_PIN did not show the press and release of button 0");
         report "buttons: glitches filtered, " & integer'image(pppp_pulses - pulses0) &
-               " pppp pulses for 2 presses (one bouncing)";
+               " pppp pulses for 3 presses (one bouncing)";
 
         -------------------------------------------------------------------
         -- (g) A button held down across a press of the reset button. The
@@ -1066,6 +1113,10 @@ begin
                " edges after re-locking, rst " & integer'image(SYNC) & " edges after the button";
 
         wait_edges(5);
+        check(busy_checks.value >= 100, "(j) checked only " & integer'image(busy_checks.value) &
+              " instants with a non-DDR mem_addr: the CPU did not fetch as expected");
+        report "store back-pressure: mem_busy stayed '0' at " & integer'image(busy_checks.value) &
+               " instants with a non-DDR mem_addr while ddr_busy = '1'";
         if errors.value = 0 then
             report "tb_PROC_wiring: PASS";
         else

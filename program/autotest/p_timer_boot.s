@@ -1,4 +1,5 @@
 # TAG = p_timer_boot
+# Listed in program/sequence_tag_local: needs this repo's vhd/IP_CLINT.vhd (cause codes 7 and 11, mtimecmp reset); fails with the course kit's.
 # The CLINT must not request a timer interrupt before software programs it.
 # mtimecmp resets to FFFFFFFF_FFFFFFFF ("never"): mtime starts at 0 and can
 # never reach it. An unreset mtimecmp is U in simulation and 0 on the board,

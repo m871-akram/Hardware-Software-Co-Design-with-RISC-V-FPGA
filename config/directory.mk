@@ -12,10 +12,20 @@ SRC_DIR := program
 
 USR_DIR := $(shell echo $$USER)/.CEPcache
 
-ifneq ($(CEP_TMP_DIR),)
+ifneq ($(strip $(CEP_TMP_DIR)),)
   # Explicit cache location: lets several checkouts run tests side by side
-  # without overwriting each other's simulation files.
-  TMP_DIR := $(CEP_TMP_DIR)
+  # without overwriting each other's simulation files. Use a folder that holds
+  # nothing but the cache: `make clean` deletes the build's folders in it. A
+  # blank value means the default below.
+  TMP_DIR := $(strip $(CEP_TMP_DIR))
+  ifneq ($(words $(TMP_DIR)),1)
+    $(error CEP_TMP_DIR must not contain spaces: make would split it into several paths)
+  endif
+  # CURDIR is already the physical path; realpath gives nothing for a folder
+  # that does not exist yet, which is then never the repository.
+  ifeq ($(realpath $(TMP_DIR)),$(CURDIR))
+    $(error CEP_TMP_DIR is the repository itself: pick a folder used only for the cache)
+  endif
 else
   ifneq ($(wildcard /scratch), )
     # Only use /scratch if the user slot is a directory (not a stale file)
@@ -60,12 +70,24 @@ DIR += $(MEM_DIR)
 
 $(TMP_DIR):
 	@mkdir -p $@
-	@-ln -s $@ .
-	@# Make symbolic link (if it doesn't already exist). -n (not GNU-only -T)
-	@# so that BSD ln on macOS accepts it too.
-	@-ln -s -n $(abspath $(VHD_DIR)) $@/$(VHD_DIR)
-	@-ln -s -n $(abspath $(CFG_DIR)) $@/$(CFG_DIR)
 
-$(DIR):|$(TMP_DIR)
+# The links are targets of their own, so a build makes a link again when it
+# is missing (a clean removed it but kept the folder) or dangling (the
+# checkout that made it has moved); a real folder is never replaced. -n (not
+# GNU-only -T) so that BSD ln on macOS accepts it too.
+CACHE_LINKS := $(TMP_DIR)/$(VHD_DIR) $(TMP_DIR)/$(CFG_DIR)
+$(CACHE_LINKS): | $(TMP_DIR)
+	@-if [ -L $@ ] || [ ! -e $@ ]; then ln -s -n -f $(abspath $(notdir $@)) $@; fi
+
+# The link at the repository root always has the git-ignored name .CEPcache,
+# whatever CEP_TMP_DIR is. Only a missing or dangling link is (re)made, never
+# over a real folder; no link at all if the cache folder is ./.CEPcache.
+ifneq ($(abspath $(TMP_DIR)),$(CURDIR)/.CEPcache)
+ROOT_LINK := .CEPcache
+$(ROOT_LINK): | $(TMP_DIR)
+	@if [ -L $@ ] || [ ! -e $@ ]; then ln -s -n -f $(TMP_DIR) $@; fi
+endif
+
+$(DIR):|$(TMP_DIR) $(CACHE_LINKS) $(ROOT_LINK)
 	@mkdir -p $@
 

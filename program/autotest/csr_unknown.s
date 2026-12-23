@@ -1,4 +1,5 @@
 # TAG = csr_unknown
+# Listed in program/sequence_tag_local: the course does not say what a CSR instruction does with a CSR number annex F.3 does not list; restarting (section 3.1) is this repo's reading, and a processor that ignores it fails here.
 # This CPU has six CSRs (course appendix F.3): mstatus 0x300, mie 0x304,
 # mtvec 0x305, mepc 0x341, mcause 0x342 and mip 0x344. A CSR instruction that
 # names any other CSR is unimplemented: it must restart the program at 0x1000

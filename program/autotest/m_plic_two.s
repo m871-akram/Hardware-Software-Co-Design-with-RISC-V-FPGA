@@ -1,4 +1,5 @@
 # TAG = m_plic_two
+# Listed in program/sequence_tag_local: needs this repo's vhd/IP_PLIC.vhd (acknowledge on a claim read only) and vhd/IP_CLINT.vhd (mtimecmp reset: with the kit's, MTIP is pending from boot and mip reads 0x880); fails with the course kit's.
 # One claim READ acknowledges exactly one interrupt: the source it returns.
 # With two sources pending and enabled, the first read returns the UART
 # (ID 1: the lowest ID wins) and must leave the buttons (ID 2) pending for

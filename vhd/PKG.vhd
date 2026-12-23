@@ -157,16 +157,12 @@ package PKG is
         CSR_sel             : CSR_select;
         MEPC_sel            : MEPC_select;
 
-        -- Pile MIE (bit 3) / MPIE (bit 7) de mstatus, comme en RISC-V :
-        --   MSTATUS_mie_reset (entrée en trap, S_IT) : MPIE <- MIE, MIE <- 0
-        --   MSTATUS_mie_set   (mret, S_Mret)         : MIE <- MPIE, MPIE <- 1
-        -- (le sujet, note 18 de l'annexe F.4, simplifie mret en MIE <- 1)
+        -- Bit 3 (MIE) de mstatus, comme le définit le sujet (annexe C.3) :
+        --   MSTATUS_mie_set   (mret, S_Mret)         : écrit 1 dans le bit 3
+        --   MSTATUS_mie_reset (entrée en trap, S_IT) : écrit 0 dans le bit 3
+        -- (simplification demandée par la note 18 de l'annexe F.4 : pas de MPIE)
         MSTATUS_mie_set     : std_logic;
         MSTATUS_mie_reset   : std_logic;
-
-        -- mcause <- cause fournie par les périphériques, seulement dans le
-        -- cycle de S_Fetch qui décide le trap (irq = '1') ; jamais écrit sinon
-        MCAUSE_we           : std_logic;
 
         CSR_WRITE_mode      : CSR_WRITE_mode_type;
     end record;

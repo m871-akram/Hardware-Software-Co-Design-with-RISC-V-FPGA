@@ -141,19 +141,22 @@ Address-decoded multiplexer: for each access, a base/high range comparison selec
 ```
 External event → PLIC/CLINT → mip → irq ──► CPU_CSR: it = irq AND mstatus.MIE
                                                  │
-                   S_Fetch (it = 1):        mcause ← cause   (same cycle as the decision)
+                   every cycle with irq = 1: mcause ← cause   (even with MIE = 0)
+                   S_Fetch (it = 1):        go to S_IT
                    S_IT:                    mepc   ← PC of the instruction not executed
-                                            MPIE   ← MIE, MIE ← 0
+                                            MIE    ← 0
                                             PC     ← mtvec
                                                  │
                                           Handler runs
                                                  │
-                   MRET (0x30200073):       PC ← mepc, MIE ← MPIE, MPIE ← 1
+                   MRET (0x30200073):       PC ← mepc, MIE ← 1
 ```
 
-mcause is written only in the cycle that decides the trap, where irq = 1 is guaranteed; it never changes
-otherwise. MRET follows RISC-V (MIE ← MPIE), not the course's simplification (MIE ← 1, annex F.4,
-footnote 18): both behave the same for a handler entered with MIE = 1.
+Both rules are the course's, which simplifies RISC-V on purpose: mcause is updated "lorsqu'une
+interruption est reçue (signal irq)" (§3.2.2, figure 5), even when no trap is taken, and MRET sets MIE
+to 1 (annex F.4, footnote 18: "On utilisera cette simplification"). RISC-V would write mcause only at
+trap entry and restore MIE from MPIE. The staff run their own tests on this CPU (annex A.2.2), so the
+course's version is the one to follow (BUGBUSTER Bugs 11 and 12).
 
 ### IP_PLIC (`vhd/IP_PLIC.vhd`)
 
@@ -190,11 +193,11 @@ Sources: ID 1 = UART (tied to 0 in PROC), ID 2 = push buttons (one pulse per deb
 
 | CSR | Address | Key bits |
 |-----|---------|----------|
-| mstatus | 0x300 | MIE[3], MPIE[7] |
+| mstatus | 0x300 | MIE[3] (bit 7 is a plain read/write bit: no MPIE, as in the course) |
 | mie | 0x304 | MTIE[7], MEIE[11] |
 | mtvec | 0x305 | Trap vector base (low 2 bits forced to 0) |
 | mepc | 0x341 | Return address (low 2 bits forced to 0) |
-| mcause | 0x342 | Cause of the last trap (read-only) |
+| mcause | 0x342 | The cause IP_CLINT gives on the latest cycle with irq = 1: the highest-priority enabled source that is pending (external 0x8000000B before timer 0x80000007). Written even with MIE = 0 and no trap (course §3.2.2, figure 5), so inside a handler it changes when a higher-priority source becomes pending, or once the handler has cleared its own source while another enabled one is pending; a handler reads it first. Read-only |
 | mip | 0x344 | MTIP[7], MEIP[11] (read-only) |
 
 Operations: CSRRW / CSRRS / CSRRC (+ immediate variants CSRRWI/CSRRSI/CSRRCI). A CSR instruction that names
@@ -286,11 +289,10 @@ subtype waddr is unsigned(31 downto 0);
 | PLIC claim on read, complete ignored | The course's claim register "doit être lu pour acquitter" (§5.2); acknowledging on the write too lost interrupts |
 | Claim ID computed from pending AND enable | A single source of truth: meip and the claim register cannot disagree |
 | Edge-triggered PLIC gateways | One press is one interrupt, whatever the pulse length |
-| mcause written only at trap entry | RISC-V semantics; the handler reads the cause of the trap actually taken |
-| MRET restores MIE from MPIE | RISC-V semantics instead of the course's simplification; identical for ordinary handlers |
+| mcause written on every irq, MRET sets MIE to 1 | The course's simplifications of RISC-V (§3.2.2, annex F.4), which the staff's tests expect |
 | Two resets (`rst`, `rst_axi`) | The CPU restarts on the button; the HDMI raster and its DDR reader restart only together |
 | Synchronizers on every board input | Course §5.4: every external signal goes through flip-flops |
-| `mutant` generic | Systematic fault injection for mutation testing throughout the hierarchy |
+| `mutant` generic, kept but unused | Part of the course's interface: the staff use it to build buggy versions ("mutants") of their corrected processor, which score the students' tests (CEP_cdc annex A.2.2). This CPU only passes it down; this repository's mutants edit the source instead (`scripts/mutation/`, BUGBUSTER Bug 2) |
 | x31 debug output | Non-intrusive simulation output; testbench monitors RF writes to x31 |
 | External > timer IRQ | Hardware events are typically more urgent; matches the RISC-V priority order |
 
@@ -311,7 +313,7 @@ subtype waddr is unsigned(31 downto 0);
 | Upper Imm | LUI, AUIPC |
 | Memory ordering | FENCE (no-op: accesses are done one at a time, in order, with no cache) |
 | CSR | CSRRW, CSRRS, CSRRC, CSRRWI, CSRRSI, CSRRCI (on the six CSRs above) |
-| Privileged | MRET, only as the exact word `0x30200073`; restores MIE from MPIE |
+| Privileged | MRET, only as the exact word `0x30200073`; sets MIE to 1 (course annex F.4) |
 
 **Not implemented: restart at `0x1000`** (course §3.1; the CPU raises no exceptions, §5.4): ECALL, EBREAK,
 WFI, FENCE.I, SRET/URET and every other SYSTEM word, CSR instructions on any other CSR, reserved encodings

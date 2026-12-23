@@ -1,4 +1,5 @@
 # TAG = p_plic_desync
+# Listed in program/sequence_tag_local: needs this repo's vhd/IP_PLIC.vhd (claim computed from pending AND enable, one pending set per press: BUGBUSTER Bug 17) and vhd/IP_CLINT.vhd (mtimecmp reset: with the kit's, MTIP is pending from boot and the final mip read gives 0x80 instead of 0); fails with the course kit's.
 # The claim register must never disagree with the pending bits.
 # With interrupts off (MIE = 0) the program polls the PLIC while the
 # testbench presses the button 40 times. Each loop pass reads the pending

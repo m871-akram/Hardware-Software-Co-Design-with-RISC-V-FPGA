@@ -146,6 +146,17 @@ architecture arch_imp of HDMI_AXI_Slave is
 		  signal reg_data_out			: std_logic_vector(C_S_AXI_DATA_WIDTH-1 downto 0);
 		  signal byte_index				: integer;
 
+		  -- reset_mem comes from HDMI_simple, on the pixel clock: 2 flip-flops on
+		  -- S_AXI_ACLK before any use (a single one could go metastable and feed a
+		  -- half-resolved value to the master). ASYNC_REG keeps the pair close
+		  -- together; config/PROC_xc7z010clg400-1.xdc cuts the timing path into
+		  -- reset_mem_meta. The 2 cycles of delay are harmless: the reader then
+		  -- restarts 2 cycles after the FIFO leaves reset instead of at once.
+		  signal reset_mem_meta, reset_mem_sync : std_logic := '1';
+		  attribute ASYNC_REG : string;
+		  attribute ASYNC_REG of reset_mem_meta : signal is "TRUE";
+		  attribute ASYNC_REG of reset_mem_sync : signal is "TRUE";
+
 begin
 
 	-- I/O Connections assignments
@@ -237,9 +248,11 @@ begin
 		  process (S_AXI_ACLK)
 		  begin
 					 if rising_edge(S_AXI_ACLK) then -- {
+								reset_mem_meta <= reset_mem;
+								reset_mem_sync <= reset_mem_meta;
 																-- automatic restart of the reads from memory when reaching the end
 																-- dedicated to a "looping" interface
-								if master_busy = '0' or reset_mem = '1'  then
+								if master_busy = '0' or reset_mem_sync = '1'  then
 										  master_start_read <= '1';
 								else
 										  master_start_read <= '0';

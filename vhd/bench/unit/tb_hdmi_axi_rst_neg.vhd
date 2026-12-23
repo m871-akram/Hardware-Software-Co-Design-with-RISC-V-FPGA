@@ -10,10 +10,10 @@
 -- rejected reset policy, POLICY = "axi_only" (the reset button also resets the
 -- AXI side, i.e. the DDR reader, but not HDMI_simple): the press leaves the
 -- picture shifted (frames 3 to 5) until the loss of lock of case (iv) resets
--- both sides again. EXPECT_MISALIGNED = true inverts the verdict: the
--- failed checks are only noted, and the bench prints PASS only if at least one
--- complete frame was detected MISALIGNED. So if the sink ever went blind, this
--- bench would fail.
+-- both sides again. With EXPECT_MISALIGNED = true the failed checks are only
+-- noted, and the bench prints PASS only if the main bench's own misalignment
+-- check failed on at least one complete frame. So if the sink went blind, or
+-- the misalignment check were disabled, this bench would fail.
 --
 -- The runner analyzes the deps above, tb_hdmi_axi_rst.vhd included, into this
 -- bench's own work dir (ghdl_work/unit/tb_hdmi_axi_rst_neg/), then elaborates

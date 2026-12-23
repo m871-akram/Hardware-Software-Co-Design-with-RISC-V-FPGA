@@ -136,7 +136,6 @@ begin
         cmd.cs.MEPC_sel       <=  MEPC_from_csr;
         cmd.cs.MSTATUS_mie_set   <= '0';
         cmd.cs.MSTATUS_mie_reset <= '0';
-        cmd.cs.MCAUSE_we         <= '0';
         cmd.cs.CSR_WRITE_mode    <=  WRITE_mode_simple;
 
         state_d <= state_q;
@@ -164,11 +163,6 @@ begin
                 -- IR <- mem_datain
                 cmd.IR_we <= '1';
                 if status.IT then
-                    -- mcause est capturé ici, dans le cycle qui décide le trap :
-                    -- irq vaut '1' dans ce cycle, alors qu'au cycle suivant
-                    -- (S_IT) il a pu retomber (écriture de mtime par exemple)
-                    -- et la cause lue serait 0. Seul endroit où mcause change.
-                    cmd.cs.MCAUSE_we <= '1';
                     state_d <= S_IT;
                 else 
                    state_d <= S_Decode;
@@ -816,7 +810,7 @@ begin
                 cmd.cs.CSR_WRITE_mode <= WRITE_mode_simple;
                 cmd.cs.MEPC_sel <= MEPC_from_pc;
                 cmd.cs.CSR_we <= CSR_mepc;
-                cmd.cs.MSTATUS_mie_reset <= '1';   -- MPIE <- MIE, MIE <- 0
+                cmd.cs.MSTATUS_mie_reset <= '1';   -- MIE <- 0
                 cmd.PC_sel <= PC_mtvec;
                 cmd.PC_we <= '1';
                 state_d <= S_Pre_Fetch;
@@ -1027,7 +1021,7 @@ begin
                 state_d <= S_Pre_Fetch;
 
             when S_Mret =>
-                cmd.cs.MSTATUS_mie_set <= '1';     -- MIE <- MPIE, MPIE <- 1
+                cmd.cs.MSTATUS_mie_set <= '1';     -- MIE <- 1 (course annex F.4)
                 cmd.PC_sel <= PC_from_mepc;
                 cmd.PC_we <= '1';
                 state_d <= S_Pre_Fetch;

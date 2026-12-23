@@ -10,7 +10,8 @@
 #
 # Usage:
 #   bash scripts/run_sim.sh [--stop-time=Xms]
-# Default stop time: 50ms simulated (captures ~25 game frames at 50 MHz)
+# Default stop time: 50ms simulated (12 FRAME_TICK markers, one every 4 ms:
+# about 13 frames from render_frames.py)
 # =============================================================================
 set -e
 
@@ -114,7 +115,13 @@ echo "Output: sim/vram_writes.txt"
     $STOP_TIME
 
 echo ""
-NWRITES=$(grep -c "^[0-9a-fA-F]" sim/vram_writes.txt 2>/dev/null || echo 0)
-NFRAMES=$(grep -c "^FRAME_TICK" sim/vram_writes.txt 2>/dev/null || echo 0)
+# grep -c prints 0 itself when nothing matches, but exits 1: "|| true" keeps
+# set -e from stopping the script (a missing file prints nothing: the :-0
+# defaults cover it). Only "<address> <data>" lines are writes: FRAME_TICK
+# also starts with a hex digit (F).
+NWRITES=$(grep -cE '^[0-9a-fA-F]{8} ' sim/vram_writes.txt 2>/dev/null || true)
+NFRAMES=$(grep -c '^FRAME_TICK' sim/vram_writes.txt 2>/dev/null || true)
+NWRITES=${NWRITES:-0}
+NFRAMES=${NFRAMES:-0}
 echo "Done. $NWRITES pixel writes, $NFRAMES frame ticks."
 echo "Run: python3 scripts/render_frames.py"

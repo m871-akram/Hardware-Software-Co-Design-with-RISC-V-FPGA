@@ -1,4 +1,5 @@
 # TAG = mcause_ext
+# Listed in program/sequence_tag_local: needs this repo's vhd/IP_CLINT.vhd (cause codes 7 and 11, mtimecmp reset); fails with the course kit's.
 # mcause after an external (PLIC) interrupt.
 # Course spec 5.4: bit 31 = 1 for an interrupt, the other bits hold the
 # RISC-V cause code. Machine external interrupt = cause 11, so the handler

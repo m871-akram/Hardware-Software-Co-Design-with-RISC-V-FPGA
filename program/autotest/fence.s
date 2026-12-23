@@ -1,4 +1,5 @@
 # TAG = fence
+# Listed in program/sequence_tag_local: FENCE as a no-op is this repo's choice; a CPU that follows the course restarts on it (not in its instruction list).
 # FENCE (MISC-MEM opcode 0001111, funct3 = 000) orders memory accesses.
 # This CPU runs one instruction at a time, has a single memory port and no
 # cache, so its accesses already happen in program order: FENCE is a no-op

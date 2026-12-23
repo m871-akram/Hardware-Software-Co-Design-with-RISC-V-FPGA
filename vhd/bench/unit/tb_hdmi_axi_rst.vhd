@@ -58,8 +58,9 @@
 --                    aligned;
 --               (iv) a loss of PROC's lock mid-frame, in the board's order:
 --                    rst_axi resets both sides and HDMI_simple's MMCM, so the
---                    pixel clock stops (checked: no edge from the unlock until
---                    the AXI side leaves reset); the MMCM locks again LOCK_T
+--                    pixel clock stops (checked: no edge from 2 pixel periods
+--                    after the unlock until the AXI side leaves reset); the
+--                    MMCM locks again LOCK_T
 --                    after that, and the two frames after the restart are
 --                    aligned;
 --               (v)  the same loss of lock with HDMI_simple's clock kept
@@ -79,10 +80,10 @@
 --   "hdmi_free" HDMI_simple's rst tied to '0' (the old wiring), so its MMCM is
 --               never reset either and locks at once: the raster starts long
 --               before the reader, so frames 1 and 2 are already misaligned.
--- Generic EXPECT_MISALIGNED (default false) inverts the verdict, for a negative
+-- Generic EXPECT_MISALIGNED (default false) turns the bench into a negative
 -- control: a failed check is reported as a note, and the bench prints PASS only
--- if at least one complete frame (24 lines of 256 pixels) was detected
--- MISALIGNED. vhd/bench/unit/tb_hdmi_axi_rst_neg.vhd runs POLICY = "axi_only"
+-- if the bench's own misalignment check failed on at least one complete frame
+-- (24 lines of 256 pixels). vhd/bench/unit/tb_hdmi_axi_rst_neg.vhd runs POLICY = "axi_only"
 -- so, which makes the unit runner guard the detector too. By hand, after
 -- "bash scripts/run_unit_tests.sh tb_hdmi_axi_rst" (LLVM or GCC GHDL; with
 -- mcode use ghdl -r and the runner's flags), e.g.:
@@ -803,20 +804,23 @@ begin
         -- Frame f must be complete and show every pixel in its place
         procedure check_frame(f : natural; what : string) is
             variable complete : boolean;
+            variable n_err    : natural;
         begin
             complete := fr_lines(f) = HEIGHT and fr_short(f) = 0;
             check(complete,
                   "frame " & integer'image(f) & " (" & what & "): " & integer'image(fr_lines(f)) &
                   " complete lines, " & integer'image(fr_short(f)) & " without " & integer'image(WIDTH) &
                   " pixels; expected " & integer'image(HEIGHT) & " lines of " & integer'image(WIDTH));
-            if complete and fr_wrong(f) /= 0 then
-                misaligned.inc;
-            end if;
+            n_err := errors.value;
             check(fr_wrong(f) = 0,
                   "frame " & integer'image(f) & " (" & what & ") is MISALIGNED: row 0, col 0 shows " &
                   pixel_name(fr_first(f)) & "; " & integer'image(fr_wrong(f)) & " of " &
                   integer'image(WIDTH * HEIGHT) & " pixels out of place (" & integer'image(fr_blue(f)) &
                   " of them blue, no data)");
+            -- negative control: count the frame only if the check above reported it
+            if complete and errors.value > n_err then
+                misaligned.inc;
+            end if;
             if complete and fr_wrong(f) = 0 then
                 report "frame " & integer'image(f) & " (" & what & "): aligned, row 0 col 0 = " &
                        pixel_name(fr_first(f)) & ", all " & integer'image(WIDTH * HEIGHT) & " pixels in place";

@@ -25,7 +25,7 @@
 --               every ECC byte makes a valid BCH codeword (checked by GF(2) division
 --               by g(x) = x^8 + x^7 + x^6 + 1, independent of the encoder's LFSR) and
 --               equals the value from an independent Python model
---               (header E4, subpackets BF 17 00 00);
+--               (header E4, subpackets 6F 00 00 00);
 --   TIMING    : the "no collateral change" check.  Positions are pinned to what the
 --               design produced BEFORE the fixes: 1280 active / 1650 total characters
 --               per line, HSYNC 40 wide, 720 active / 750 total lines, VSYNC 5 lines,
@@ -138,9 +138,8 @@ architecture bench of tb_hdmi_stream is
     type byte_array is array (natural range <>) of std_logic_vector(7 downto 0);
     constant EXP_HB : byte_array(0 to 3) := (x"82", x"02", x"0D", x"E4");
     constant EXP_PB : byte_array(0 to 27) := (
-        x"2C", x"1C", x"28", x"00", x"04", x"00", x"1E", x"00", x"EF", x"02", x"72", x"01", x"73", x"06",
-        others => x"00");
-    constant EXP_SP_ECC : byte_array(0 to 3) := (x"BF", x"17", x"00", x"00");
+        x"33", x"10", x"28", x"00", x"04", others => x"00");   -- B = "00": no bar data
+    constant EXP_SP_ECC : byte_array(0 to 3) := (x"6F", x"00", x"00", x"00");
 
     constant MAX_ERRORS_SHOWN : natural := 40;
 

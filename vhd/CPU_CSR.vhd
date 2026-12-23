@@ -98,11 +98,11 @@ begin
         mtvec_d   <= mtvec_q;
         mepc_d    <= mepc_q;
 
-        -- Gestion de mcause : écrit uniquement dans le cycle qui décide le
-        -- trap (S_Fetch avec IT), avec la cause donnée par les périphériques. Avant, il recopiait la
-        -- cause à chaque cycle où irq = '1', même sans trap (MIE = 0), et
-        -- pouvait donc changer pendant que le traitant le lisait.
-        if cmd.MCAUSE_we = '1' then
+        -- Gestion de mcause (sujet §3.2.2, figure 5 : pas de mcause_we) : écrit
+        -- à chaque cycle où irq = '1', même avec MIE = 0 (sans trap) et pendant
+        -- un traitant, où une autre source peut changer la cause : le traitant
+        -- doit lire mcause en premier. RISC-V ne l'écrirait qu'à l'entrée en trap.
+        if irq = '1' then
             mcause_d <= mcause;
         end if;
 
@@ -127,13 +127,14 @@ begin
             mie_d <= CSR_write(TO_CSR, mie_q, cmd.CSR_WRITE_mode);
         end if;
 
-        -- Gestion de mstatus : MPIE (bit 7) garde MIE (bit 3) pendant un trap
+        -- Gestion de mstatus : seul MIE (bit 3) bouge, comme le demande le sujet
+        -- (annexe F.4, note 18 : "On utilisera cette simplification") : mret
+        -- force MIE <- 1, l'entrée en trap force MIE <- 0. RISC-V passerait
+        -- par MPIE (bit 7) ; ici le bit 7 n'est qu'un bit lu/écrit par csrr*.
         if cmd.MSTATUS_mie_set = '1' then          -- mret
-            mstatus_d(3) <= mstatus_q(7);          -- MIE  <- MPIE
-            mstatus_d(7) <= '1';                   -- MPIE <- 1
+            mstatus_d(3) <= '1';
         elsif cmd.MSTATUS_mie_reset = '1' then     -- entrée en trap
-            mstatus_d(7) <= mstatus_q(3);          -- MPIE <- MIE
-            mstatus_d(3) <= '0';                   -- MIE  <- 0
+            mstatus_d(3) <= '0';
         end if;
 
         -- Gestion de mstatus 

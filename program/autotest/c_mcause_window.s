@@ -1,4 +1,5 @@
 # TAG = c_mcause_window
+# Listed in program/sequence_tag_local: checks that mcause is written in step with the cause it copies, a timing the course text does not pin; a CPU that registers irq (course section 5.4) but not the cause (figure 5) writes mcause = 0 one cycle after irq falls and fails here.
 # mcause must hold the cause of the trap that was actually taken, even when the
 # interrupt drops right after the trap decision.
 #
