@@ -105,7 +105,12 @@ PROG_mem := $(MEM_DIR)/$(notdir $(basename $(PROG))).mem
 SIMU_config := $(SIM_DIR)/$(notdir $(basename $(PROG)))
 
 # Rules
+# The per-test directory $(SIMU_config) is a cached make target, so the copy of
+# its files into $(SIM_DIR) (the files the testbench actually reads) must run on
+# every compile. When it lived inside the cached rule, a re-run silently
+# simulated the previous test's program (see BUGBUSTER.md).
 mem_files: $(MEM_DIR)/prog.mem $(SIMU_config)
+	@cp $(addprefix $(SIMU_config)/test_default.,mem irq out setup) $(SIM_DIR)/
 
 # Select mem file
 $(MEM_DIR)/prog.mem: $(PROG_mem)
@@ -124,7 +129,6 @@ $(SIM_DIR)/%: %.s $(MEM_DIR)/%.mem
 	@sed -e 's/#/# /g' < $< |  tr -d '\r' | awk '$$1=="#" && $$2=="max_cycle" {print $$3}' > $@/test_default.setup ;\
 	if [ ! -s $@/test_default.setup ] ; then echo "100" > $@/test_default.setup ; fi ;\
 	if [ ! -s $@/test_default.irq ] ; then echo "false" >> $@/test_default.setup ;else echo "true" >> $@/test_default.setup ;fi
-	cp $@/* $(SIM_DIR)/
 
 $(SIM_DIR)/%: %.c $(MEM_DIR)/%.mem
 	@echo "Generate test : '$@'"
@@ -137,11 +141,10 @@ $(SIM_DIR)/%: %.c $(MEM_DIR)/%.mem
 	# generate .setup
 	@echo "100" > $@/test_default.setup
 	@echo "false" >> $@/test_default.setup
-	cp $@/* $(SIM_DIR)/
 
 .PRECIOUS: $(MEM_DIR)/%.elf
 
-.PHONY: clean clean_femto realclean $(MEM_DIR)/prog.mem
+.PHONY: clean clean_femto realclean mem_files $(MEM_DIR)/prog.mem
 
 #La libfemto est préinstallée sur nos postes
 #$(femtolibs):

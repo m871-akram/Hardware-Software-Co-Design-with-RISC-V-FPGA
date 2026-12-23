@@ -6,7 +6,10 @@
 #
 # Usage:
 #   bash scripts/run_autotest.sh          # run all tests from sequence_tag
-#   bash scripts/run_autotest.sh add      # run single test
+#   bash scripts/run_autotest.sh add      # run single test (badges untouched)
+#
+# The cache location comes from config/directory.mk (set CEP_TMP_DIR to
+# override it, e.g. to run two checkouts side by side).
 # =============================================================================
 set -e
 
@@ -14,7 +17,13 @@ GHDL=${GHDL:-ghdl}
 STD="--std=08"
 WD=$(pwd)/ghdl_work
 PROJECT_ROOT=$(pwd)
-TMP_DIR="/tmp/$(whoami)/.CEPcache"
+# Ask make for the cache path so the script and the makefiles always agree
+# (directory.mk picks /scratch on school machines, /tmp elsewhere).
+TMP_DIR="$(make -s --no-print-directory print-TMP_DIR)"
+if [ -z "$TMP_DIR" ]; then
+    echo "ERROR: could not read TMP_DIR from make"
+    exit 1
+fi
 SIM_DIR="$TMP_DIR/sim"
 BADGES_DIR="$PROJECT_ROOT/badges"
 RESULTS_TMP=$(mktemp /tmp/autotest_results.XXXXXX)
@@ -238,21 +247,22 @@ if [ -n "$ERRORS" ]; then
     echo -e "$ERRORS"
 fi
 
-# ── Step 5: Generate SVG badges ──────────────────────────────────────────
-echo ""
-echo "=== Generating badges ==="
-mkdir -p "$BADGES_DIR"
+# ── Step 5: Generate SVG badges (full runs only) ─────────────────────────
+# A single-test run must not rewrite the committed badges: they describe the
+# whole suite. Only results that were really simulated get a badge.
+if [ -z "$1" ]; then
+    echo ""
+    echo "=== Generating badges ==="
+    mkdir -p "$BADGES_DIR"
 
-while IFS=' ' read -r badge_name status; do
-    generate_badge "$badge_name" "$status" "$BADGES_DIR/${badge_name}.svg"
-done < "$RESULTS_TMP"
+    while IFS=' ' read -r badge_name status; do
+        generate_badge "$badge_name" "$status" "$BADGES_DIR/${badge_name}.svg"
+    done < "$RESULTS_TMP"
 
-# invaders is verified on hardware, not an autotest
-generate_badge "invaders" "passing" "$BADGES_DIR/invaders.svg"
-
-generate_timestamp_badge
+    generate_timestamp_badge
+    echo "  Badges written to badges/"
+fi
 
 rm -f "$RESULTS_TMP"
-echo "  Badges written to badges/"
 
 [ "$FAILED" -eq 0 ] && [ "$TIMEOUT" -eq 0 ]

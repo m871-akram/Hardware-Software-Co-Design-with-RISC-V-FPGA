@@ -124,6 +124,11 @@ mem/invaders_sim.mem: mem/invaders_sim.elf
 	    | awk -f $(OBTOMEM) > $@
 	@echo "Generated $@ (size: $$(wc -l < $@) lines)"
 
+# Print a make variable, e.g. `make -s --no-print-directory print-TMP_DIR`
+# (used by scripts/run_autotest.sh so it uses the same cache as make).
+print-%:
+	@echo '$($*)'
+
 # Help message
 help:
 	@echo "Usage:"

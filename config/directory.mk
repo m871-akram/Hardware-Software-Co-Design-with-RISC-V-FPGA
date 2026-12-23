@@ -7,15 +7,21 @@ SRC_DIR := program
 
 USR_DIR := $(shell echo $$USER)/.CEPcache
 
-ifneq ($(wildcard /scratch), )
-  # Only use /scratch if the user slot is a directory (not a stale file)
-  ifeq ($(shell test -d /scratch/$$USER -o ! -e /scratch/$$USER && echo ok), ok)
-    TMP_DIR := /scratch/$(USR_DIR)
+ifneq ($(CEP_TMP_DIR),)
+  # Explicit cache location: lets several checkouts run tests side by side
+  # without overwriting each other's simulation files.
+  TMP_DIR := $(CEP_TMP_DIR)
+else
+  ifneq ($(wildcard /scratch), )
+    # Only use /scratch if the user slot is a directory (not a stale file)
+    ifeq ($(shell test -d /scratch/$$USER -o ! -e /scratch/$$USER && echo ok), ok)
+      TMP_DIR := /scratch/$(USR_DIR)
+    else
+      TMP_DIR := /tmp/$(USR_DIR)
+    endif
   else
     TMP_DIR := /tmp/$(USR_DIR)
   endif
-else
-  TMP_DIR := /tmp/$(USR_DIR)
 endif
 
 RVDIR         ?= /opt/homebrew
