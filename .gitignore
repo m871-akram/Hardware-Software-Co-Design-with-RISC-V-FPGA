@@ -44,11 +44,13 @@ xsim.dir/
 *.wdb
 *.pb
 
-# Course kit files not kept in git
+# Course files not kept in git
+/CEP_cdc.pdf
 config/tmp_video.mem
 bin/img_to_mem
 
 # Python
+.venv/
 __pycache__/
 *.py[co]
 .ipynb_checkpoints/

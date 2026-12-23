@@ -12,7 +12,7 @@ GHDL=${GHDL:-ghdl}
 WD=ghdl_work
 
 if ! command -v "$GHDL" > /dev/null; then
-    echo "ERROR: ghdl not found. Install with: brew install ghdl"
+    echo "ERROR: ghdl not found. README.md, \"Run it\", says how to install it"
     exit 1
 fi
 if [ ! -f mem/invaders_sim.mem ]; then
