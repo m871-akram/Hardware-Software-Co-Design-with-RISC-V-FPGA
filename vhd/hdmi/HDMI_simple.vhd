@@ -51,10 +51,39 @@ architecture structural of HDMI_simple is
 	signal inter_ack : std_logic;
 	signal debug_controller : std_logic_vector(3 downto 0);
 
+	-- Reset synchronizer (see below).  ASYNC_REG keeps the 2 flip-flops next to
+	-- each other and tells Vivado they sample an asynchronous signal.
+	signal rst_async : std_logic;
+	signal rst_meta : std_logic := '1';
+	signal rst_sync : std_logic := '1';
+	attribute ASYNC_REG : string;
+	attribute ASYNC_REG of rst_meta : signal is "TRUE";
+	attribute ASYNC_REG of rst_sync : signal is "TRUE";
+
 begin
 	out_pixel_clk <= pixel_clk;
 
-	rst_controller <= rst or (not dcm_lock);
+	-- rst and dcm_lock are asynchronous to pixel_clk, but HDMI_PC, HDMI_PO and
+	-- the TMDS encoders use the reset synchronously, and every OSERDESE2 must
+	-- leave reset on the same CLKDIV edge (UG471).  A release coming straight
+	-- from rst/dcm_lock could be seen by HDMI_PC on one edge and by HDMI_PO on
+	-- the next: HDMI_PC's first countdown load is then lost and no video comes
+	-- out for 2^32 cycles (~58 s).  So: assert asynchronously (works even with
+	-- no clock), release synchronously, 2 flip-flops after rst_async goes low.
+	rst_async <= rst or (not dcm_lock);
+
+	rst_sync_p : process (pixel_clk, rst_async)
+	begin
+		if rst_async = '1' then
+			rst_meta <= '1';
+			rst_sync <= '1';
+		elsif rising_edge(pixel_clk) then
+			rst_meta <= '0';
+			rst_sync <= rst_meta;
+		end if;
+	end process rst_sync_p;
+
+	rst_controller <= rst_sync;
 	out_en <= '1';
 	scl <= '0';
 	sda <= '0';

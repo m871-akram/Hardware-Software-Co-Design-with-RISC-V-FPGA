@@ -43,14 +43,17 @@ architecture po of HDMI_PO is
 	signal AVI_PB : avi_byte_vector(27 downto 0); -- Contient les données concernant l'AVI
 	signal AVI_SUB_PACKETS : avi_8bytes_vector(3 downto 0);
 	
-	signal AVI_PB_sum : avi_byte;
-
 	signal AVI_HB : avi_byte_vector(3 downto  0); -- En-tête de l'AVI.
 	signal AVI_Header : std_logic_vector(31 downto 0);
-	
-	signal AVI_HB_sum : avi_byte := "10001101"; -- checksum de AVI_HB(2 downto 0). On l'encode en dur pour l'instant.
 
+	-- Index (0..31) of the packet character currently going out.  It must follow
+	-- data_type_q (registered), not the countdown of the current PC state.
 	signal step : integer;
+	signal avi_char_q : unsigned(4 downto 0);
+	-- Computed check bytes (_c) and their registers (_q): PB0 = checksum;
+	-- ECC 0..3 = subpackets 0..3, ECC 4 = header.
+	signal avi_pb0_c, avi_pb0_q : avi_byte;
+	signal avi_ecc_c, avi_ecc_q : avi_byte_vector(4 downto 0);
 	signal subpacket_0_bch : avi_byte; -- Pour envoyer l'AVI, on voit le répartir dans des sous paquets.
 	signal subpacket_1_bch : avi_byte;
 	signal subpacket_2_bch : avi_byte;
@@ -71,6 +74,42 @@ architecture po of HDMI_PO is
 
 	signal data_type_q : DATA_TYPE;
 	signal data_type_d : DATA_TYPE;
+
+	-- cmd.ctl delayed like data_type_q, so that the 8 preamble characters
+	-- all carry the preamble CTL value (HDMI 1.4 §5.2.1.1).
+	signal ctl_q : std_logic_vector(3 downto 0);
+
+	-- BCH ECC of an HDMI data-island packet (HDMI 1.4 §5.2.3.5): generator
+	-- G(x) = 1 + x^6 + x^7 + x^8, bits fed LSB first, lowest-index byte first.
+	-- Used for the header (HB0..HB2, BCH(32,24)) and each subpacket (7 bytes, BCH(64,56)).
+	function bch_ecc(bytes : avi_byte_vector) return avi_byte is
+		variable ecc : avi_byte := (others => '0');
+		variable fb : std_logic;
+	begin
+		for i in bytes'low to bytes'high loop
+			for k in 0 to 7 loop
+				fb := ecc(0) xor bytes(i)(k);
+				ecc := '0' & ecc(7 downto 1);
+				if fb = '1' then
+					ecc := ecc xor "10000011";
+				end if;
+			end loop;
+		end loop;
+		return ecc;
+	end function;
+
+	-- InfoFrame checksum (CEA-861): the byte that makes HB0 + HB1 + HB2 + PB0 + ... + PB27 = 0 mod 256.
+	function avi_checksum(hb : avi_byte_vector; pb : avi_byte_vector) return avi_byte is
+		variable sum : unsigned(7 downto 0) := (others => '0');
+	begin
+		for i in hb'range loop
+			sum := sum + unsigned(hb(i));
+		end loop;
+		for i in pb'range loop
+			sum := sum + unsigned(pb(i));
+		end loop;
+		return std_logic_vector(0 - sum);
+	end function;
 	
 begin
 	-- COMPOSANTS
@@ -116,12 +155,21 @@ begin
 				video_q(1) <= "10000000";
 				video_q(2) <= "00000000";
 				data_type_q <= DATA_BLANK;
+				ctl_q <= "0000";
+				avi_char_q <= (others => '0');
 			else
 				countdown_q <= countdown_d;
 				countdown_max_q <= countdown_max_d;
 				avi_info_q <= avi_info_d;
 				video_q <= video_d;
 				data_type_q <= data_type_d;
+				ctl_q <= cmd.ctl;
+				-- counts the characters of the packet being sent (wraps every 32)
+				if data_type_q = DATA_AVI then
+					avi_char_q <= avi_char_q + 1;
+				else
+					avi_char_q <= (others => '0');
+				end if;
 			end if;
 		end if;
 	end process synchrone;
@@ -130,7 +178,7 @@ begin
 
 	status.countdown <= countdown_q;
 	status.screen <= screen;
-	step <= countdown_max_q - countdown_q;
+	step <= to_integer(avi_char_q);
 		
 	video_d(0) <= b when valid = '1' else (others => '1');
 	video_d(1) <= g when valid = '1' else (others => '0');
@@ -159,29 +207,51 @@ begin
 	AVI_PB(13) <= std_logic_vector(avi_info_q.start_right_bar(15 downto 8));
 	AVI_PB(27 downto 14) <= (others => avi_byte_zero);
 	
-	AVI_PB_sum <= "00000000";
-	
 	AVI_HB(0) <= avi_packet_id;
 	AVI_HB(1) <= std_logic_vector(avi_info_q.version); 
 	AVI_HB(2) <= "000" & std_logic_vector(avi_info_q.length); 
-	AVI_HB(3) <= "00010111";	
-	AVI_HB_sum <= "00000000";
-	
-	AVI_PB (0) <= "01000010";
+	-- The checksum and the ECC bytes are computed from the actual AVI fields
+	-- (they change with the video mode), not hard-coded.  They only change when
+	-- avi_info_q does (settled 2 cycles later; one packet goes out per frame), so
+	-- they are registered: the adder and XOR trees then stay out of the path to
+	-- the TERC4 encoders and serializers.  The functions are called in concurrent
+	-- assignments, so a simulator only re-evaluates them when an AVI field changes.
+	avi_pb0_c <= avi_checksum(AVI_HB(2 downto 0), AVI_PB(27 downto 1));
+	avi_ecc_c(0) <= bch_ecc(AVI_PB(6 downto 0));       -- (PB0 = avi_pb0_q)
+	avi_ecc_c(1) <= bch_ecc(AVI_PB(13 downto 7));
+	avi_ecc_c(2) <= bch_ecc(AVI_PB(20 downto 14));
+	avi_ecc_c(3) <= bch_ecc(AVI_PB(27 downto 21));
+	avi_ecc_c(4) <= bch_ecc(AVI_HB(2 downto 0));        -- header ECC
+
+	avi_check_bytes : process (pixel_clk)
+	begin
+		if rising_edge(pixel_clk) then
+			avi_pb0_q <= avi_pb0_c;
+			avi_ecc_q <= avi_ecc_c;
+		end if;
+	end process avi_check_bytes;
+
+	AVI_HB(3) <= avi_ecc_q(4);
+	AVI_PB(0) <= avi_pb0_q;
 
 	AVI_SUB_PACKETS(0)(6 downto 0) <= AVI_PB(6 downto 0); 
-	AVI_SUB_PACKETS(0)(7) <= "00110101"; 
+	AVI_SUB_PACKETS(0)(7) <= avi_ecc_q(0);
 	AVI_SUB_PACKETS(1)(6 downto 0) <= AVI_PB(13 downto 7); 
-	AVI_SUB_PACKETS(1)(7) <= "11100011"; 
+	AVI_SUB_PACKETS(1)(7) <= avi_ecc_q(1);
 	AVI_SUB_PACKETS(2)(6 downto 0) <= AVI_PB(20 downto 14); 
-	AVI_SUB_PACKETS(2)(7) <= avi_byte_zero; 
+	AVI_SUB_PACKETS(2)(7) <= avi_ecc_q(2);
 	AVI_SUB_PACKETS(3)(6 downto 0) <= AVI_PB(27 downto 21); 
-	AVI_SUB_PACKETS(3)(7) <= avi_byte_zero;
+	AVI_SUB_PACKETS(3)(7) <= avi_ecc_q(3);
  
-	AVI_HEADER <= AVI_HB(0) & AVI_HB(1) & AVI_HB(2) & AVI_HB(3);
+	-- Header bit k goes out on packet character k, bit 0 first: HB0, HB1, HB2, then the ECC.
+	AVI_HEADER <= AVI_HB(3) & AVI_HB(2) & AVI_HB(1) & AVI_HB(0);
 	
 	comb_MUX : process(countdown_max_q,
 				countdown_q,
+				data_type_q,
+				data_type_d,
+				ctl_q,
+				rst,
 				avi_info_q,
 				encoded_signal,
 				cmd,
@@ -216,13 +286,10 @@ begin
 				enc_type_s <= ENCODING_CONTROL;
 			when DATA_CONTROL =>
 				control(0) <= cmd.vsync & cmd.hsync;
-				control(1) <= cmd.ctl(1 downto 0);
-				control(2) <= cmd.ctl(3 downto 2);
+				control(1) <= ctl_q(1 downto 0);
+				control(2) <= ctl_q(3 downto 2);
 				enc_type_s <= ENCODING_CONTROL;
 			when DATA_VIDEO =>
-				if valid = '1' then
-					ack <= '1';
-				end if;
 				enc_type_s <= ENCODING_VIDEO;
 			when DATA_GUARD_VIDEO =>
 				output(0) <= "1011001100";
@@ -251,6 +318,14 @@ begin
 				output(2) <= "0100110011";
 				enc_type_s <= ENCODING_AUXILIARY;
 		end case;
+
+		-- Pixel request.  The pixel taken now is registered into video_q and is
+		-- encoded NEXT cycle, when data_type_q = DATA_VIDEO.  So ack must be raised
+		-- one cycle ahead, from data_type_d.  (Acking from data_type_q showed the
+		-- first pixel of each line twice and dropped the last one.)
+		if data_type_d = DATA_VIDEO and valid = '1' and rst = '0' and cmd.rst = '0' then
+			ack <= '1';
+		end if;
 
 		-- Mise à jour du compteur
 		if cmd.countdown_max_we then

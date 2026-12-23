@@ -215,7 +215,11 @@ architecture arch_imp of HDMI_AXI is
 		  signal master_busy		  		: std_logic;
 		  signal master_sensor			: std_logic_vector(31 downto 0);
 
-		  signal odd : std_logic;
+		  signal odd : std_logic;      -- '0': the even pixel (low half) is shown, '1': the odd one (high half)
+		  signal word_ok : std_logic;  -- fifo_dout holds a word whose 2 pixels are not both shown yet
+		  signal take : std_logic;     -- one pixel is consumed (ack) this cycle
+		  signal rd_en : std_logic;
+		  signal pix_rst : std_logic;  -- pixel-side reset (AXI reset, or HDMI reset_mem which also empties the FIFO)
 		  signal odd_dout : std_logic_vector(31 downto 0);
 
 		  signal reset_mem_ack_d : std_logic;
@@ -318,16 +322,39 @@ begin
 					  );
 
 		  -- La FIFO est de taille 64 bit, on récupère donc 2 pixels à la fois.
-		  pixel <= fifo_dout(63 downto 32) when odd = '0' else fifo_dout(31 downto 0);
+		  --
+		  -- The FIFO (fifo_generator, config/ps_link.tcl) is a STANDARD FIFO, not
+		  -- first-word-fall-through: fifo_dout only shows a word the cycle AFTER
+		  -- fifo_rd_en.  HDMI_PO needs the opposite ("show-ahead"): the current pixel
+		  -- must already be on r/g/b when it raises ack.  So we read one word in
+		  -- advance (prefetch), keep it in fifo_dout while its 2 pixels are shown, and
+		  -- read the next word on the same cycle the second pixel is taken.
+		  -- Word layout (AXI is little-endian): bits 31..0 = even pixel, bits 63..32 =
+		  -- odd pixel.  valid = a pixel is really there; on an empty FIFO valid drops
+		  -- and nothing is consumed, so no pixel is ever lost or shown twice.
+		  -- (Before: reading on ack with odd = '0' showed a stale half-word first, so
+		  -- the whole picture slipped one pixel to the right.)
+		  pixel <= fifo_dout(31 downto 0) when odd = '0' else fifo_dout(63 downto 32);
+
+		  pix_rst <= '1' when s00_axi_aresetn = '0' or reset_mem = '1' else '0';
+		  take <= ack and word_ok;
+		  rd_en <= '1' when pix_rst = '0' and fifo_empty = '0'
+		                    and (word_ok = '0' or (take = '1' and odd = '1')) else '0';
 
 		  process (pixel_clk)
 		  begin
 					 if rising_edge(pixel_clk) then
-								if s00_axi_aresetn = '0' then
+								if pix_rst = '1' then     -- (the FIFO is emptied too: forget the prefetched word)
 										  odd <= '0';
+										  word_ok <= '0';
 								else
-										  if ack = '1' then
+										  if take = '1' then
 													 odd <= not odd;
+										  end if;
+										  if rd_en = '1' then
+													 word_ok <= '1';     -- a new word is in fifo_dout from the next cycle
+										  elsif take = '1' and odd = '1' then
+													 word_ok <= '0';     -- both pixels shown, nothing to refill with
 										  end if;
 								end if;
 
@@ -335,8 +362,8 @@ begin
 					 end if;
 		  end process;
 		  
-		  fifo_rd_en <= '1' when ack = '1' and odd = '0' else '0';
-		  valid <= not fifo_empty;
+		  fifo_rd_en <= rd_en;
+		  valid <= word_ok;
 		  
 		  reset_mem_ack_d <=  fifo_empty; -- Le reset a bien été effectué si la FIFO est vide. 
 
