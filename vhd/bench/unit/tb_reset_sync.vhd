@@ -1,20 +1,6 @@
 -- deps: vhd/reset_sync.vhd
--- =============================================================================
--- tb_reset_sync: self-checking unit bench for the reset synchronizer
--- (asynchronous assertion, synchronous de-assertion).
---
--- Checks:
---   1. power-up: the reset is active before the clock runs, even with
---      rst_in = 0 (the MMCM is not locked yet);
---   2. once the clock runs, the reset is released exactly STAGES rising
---      edges later, on a rising edge (default STAGES = 16, the PROC value);
---   3. rst_in asserts the reset at once, with the clock STOPPED;
---   4. releasing rst_in between two edges releases the reset exactly
---      STAGES edges later, on a rising edge;
---   5. a 2 ns pulse on rst_in still gives a full STAGES-edge reset;
---   6. re-asserting rst_in during the countdown restarts it: no early release;
---   7. exactly one release per reset (no glitch on rst_out).
--- =============================================================================
+-- reset_sync: asserted at once, even with the clock stopped; released on a rising
+-- edge, exactly STAGES edges after rst_in falls.
 library ieee;
 use ieee.std_logic_1164.all;
 
@@ -77,19 +63,19 @@ begin
                 severity failure;
         end procedure;
     begin
-        -- 1. Power-up ----------------------------------------------------------
+        -- 1. Power-up: active before the clock runs, even with rst_in = '0'
         wait for 1 ns;
         assert rst_out = '1' and rst_out16 = '1'
             report "1: reset must be active at power-up, before any clock edge"
             severity failure;
 
-        -- 2. The clock starts: release after STAGES edges -----------------------
+        -- 2. The clock starts: release after STAGES edges
         e0 := edges;
         clk_on <= true;
         expect_release(rst_out,   N,  e0, "2: power-up release (STAGES = 4)");
         expect_release(rst_out16, 16, e0, "2: power-up release (default STAGES)");
 
-        -- 3. Asynchronous assertion, clock stopped -------------------------------
+        -- 3. Asynchronous assertion, clock stopped
         clk_on <= false;
         wait for 7 ns;
         rst_in <= '1';
@@ -101,7 +87,7 @@ begin
         assert rst_out = '1' and rst_out16 = '1'
             report "3: reset must hold while rst_in = 1" severity failure;
 
-        -- 4. Synchronous release, rst_in released between two edges ---------------
+        -- 4. Synchronous release, rst_in released between two edges
         clk_on <= true;
         for i in 1 to 3 loop
             wait until rising_edge(clk);
@@ -112,7 +98,7 @@ begin
         expect_release(rst_out,   N,  e0, "4: release (STAGES = 4)");
         expect_release(rst_out16, 16, e0, "4: release (default STAGES)");
 
-        -- 5. A 2 ns pulse gives a full reset ---------------------------------------
+        -- 5. A 2 ns pulse gives a full reset
         wait until rising_edge(clk);
         wait for 2 ns;
         rst_in <= '1';
@@ -124,7 +110,7 @@ begin
         rst_in <= '0';
         expect_release(rst_out, N, e0, "5: release after a 2 ns pulse");
 
-        -- 6. Re-assertion during the countdown restarts it ---------------------------
+        -- 6. Re-assertion during the countdown restarts it
         wait until rising_edge(clk);
         wait for 3 ns;
         rst_in <= '1';
@@ -139,7 +125,7 @@ begin
         rst_in <= '0';
         expect_release(rst_out, N, e0, "6: countdown restarts from the last release");
 
-        -- 7. One release per reset -----------------------------------------------------
+        -- 7. One release per reset
         wait for 5 * T;
         assert releases = 4
             report "7: rst_out was released " & integer'image(releases) &

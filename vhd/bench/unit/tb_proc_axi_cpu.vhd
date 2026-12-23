@@ -1,40 +1,13 @@
 -- deps: vhd/PKG.vhd vhd/CPU_CND.vhd vhd/CPU_CSR.vhd vhd/CPU_PO.vhd vhd/CPU_PC.vhd vhd/CPU.vhd vhd/PROC_bus.vhd vhd/axi/PROC_AXI.vhd vhd/bench/unit/axi_wr_slave_model.vhd
--- =============================================================================
--- tb_proc_axi_cpu.vhd -- the real CPU storing to the DDR through the real
--- PROC_AXI, with the reset policy of PROC.vhd: the reset BUTTON resets the
--- CPU but NOT PROC_AXI (rst_axi is power-up only).
+-- The real CPU stores to the DDR through the real PROC_AXI and is reset while it
+-- runs. As in PROC.vhd, the reset button resets the CPU but not PROC_AXI: every
+-- store PROC_AXI took must still be written once, and the store the CPU was holding
+-- must never be issued.
 --
--- Same glue as PROC.vhd: bus slave 2 = DDR range 0x8000_0000-0x8FFF_FFFF,
--- ddr addr = "0000" & mem_addr(27 downto 0), din = mem_dataout,
--- we = bus we of the DDR slave, mem_busy = busy only for DDR addresses.
--- The AXI slave model stalls 500 of every 1000 cycles, so the store FIFO
--- fills and the CPU waits in S_ecriture_Mem.
---
--- Program (ROM at 0x1000): r = RUNID (number of CPU resets so far, read from
--- a bench register at 0x3000_0000), then an endless loop of DDR stores:
--- word k of run r = (r << 16) | k, at 0x8000_0000 + r * 4096 + 4 * k.
---
--- The CPU is reset 5 times while it runs:
---   1. while it waits on a store with the FIFO full (mem_busy = '1');
---   2. while the FIFO holds stores but is not full;
---   3. in the very cycle the CPU issues a store (the edge that resets the
---      CPU also puts the store in the FIFO);
---   4. at an arbitrary time;
---   5. again while it waits, with a 1-cycle reset.
--- then it is held in reset and the FIFO drains.
---
--- Checks:
---   * no store is offered while busy = '1' (it would be lost);
---   * every store PROC_AXI took is written on AXI exactly once, in order,
---     at 0x1000_0000 + (addr & 0x0FFF_FFFC), with its data, also the ones
---     queued before a CPU reset;
---   * within a run, the stores are k = 0, 1, 2, ... with no gap and no
---     repeat, at the right address; a run starts again at k = 0; the store
---     the CPU was holding when it was reset is simply never issued;
---   * no AXI protocol violation, every PROC_AXI requirement met
---     (axi_wr_slave_model.vhd), and AW = W = B = stores at the end;
---   * the 5 reset situations above really happened.
--- =============================================================================
+-- The program stores word k of run r (r = number of CPU resets so far, read at
+-- 0x3000_0000) as (r << 16) | k, at 0x8000_0000 + r * 4096 + 4 * k, so each store
+-- tells its place in the sequence. The slave stalls 500 cycles out of 1000: the
+-- FIFO fills and the CPU waits in S_ecriture_Mem.
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -108,24 +81,12 @@ architecture bench of tb_proc_axi_cpu is
     signal n_lost     : natural := 0;          -- stores offered while busy
     signal n_run_err  : natural := 0;          -- per-run sequence errors
     signal seq_ok, seq_bad, seq_extra : natural := 0;
-    signal store_at_reset_edge : boolean := false;   -- situation 3 seen
+    signal store_at_reset_edge : boolean := false;   -- step 3 did what it says
     signal runs_with_stores    : natural := 0;
-
-    function hex (v : std_logic_vector) return string is
-        constant H : string(1 to 16) := "0123456789ABCDEF";
-        variable n : std_logic_vector(v'length - 1 downto 0) := v;
-        variable s : string(1 to v'length / 4);
-    begin
-        for i in s'range loop
-            s(i) := H(1 + to_integer(unsigned(n(n'left - 4 * (i - 1) downto n'left - 4 * (i - 1) - 3))));
-        end loop;
-        return s;
-    end function;
 begin
     clk <= not clk after 5 ns;
     aresetn <= not axi_rst;
 
-    ---------------------------------------------------------------- CPU + bus
     C_CPU : CPU
         generic map (
             RESET_VECTOR     => X"0000_1000",
@@ -176,7 +137,7 @@ begin
 
     bus_datai(2) <= w32_zero;   -- the DDR is write-only, as in PROC
 
-    ---------------------------------------------------- DDR store path (PROC)
+    -- DDR store path, as in PROC
     we       <= bus_we(2);
     ddr_addr <= "0000" & std_logic_vector(mem_addr(27 downto 0));
     ddr_din  <= std_logic_vector(mem_dataout);
@@ -223,7 +184,6 @@ begin
             n_viol => n_viol, n_req => n_req, max_out_seen => max_out
         );
 
-    ------------------------------------------------------------- monitors
     -- Stores taken by PROC_AXI (CPU side), and the per-run sequence
     cpu_side : process (clk)
         variable i      : natural := 0;
@@ -247,7 +207,7 @@ begin
                     i := i + 1;
                     st_n <= i;
                     if cpu_rst = '1' then
-                        store_at_reset_edge <= true;    -- situation 3
+                        store_at_reset_edge <= true;
                     end if;
                     -- per-run sequence: (r, k) = (last_r, last_k + 1),
                     -- or a later run starting again at k = 0
@@ -258,7 +218,7 @@ begin
                        or r > n_resets or mem_addr /= exp_a then
                         n_run_err <= n_run_err + 1;
                         report "store out of sequence: run " & integer'image(r) & " word " &
-                               integer'image(k) & " at " & hex(std_logic_vector(mem_addr)) &
+                               integer'image(k) & " at " & to_hstring(std_logic_vector(mem_addr)) &
                                " after run " & integer'image(last_r) & " word " & integer'image(last_k)
                             severity error;
                     end if;
@@ -283,23 +243,22 @@ begin
                         seq_ok <= seq_ok + 1;
                     else
                         seq_bad <= seq_bad + 1;
-                        report "AXI write " & integer'image(k) & " is " & hex(wr_addr) & " <- " &
-                               hex(wr_data) & ", expected " & hex(st_addr(k)) & " <- " & hex(st_data(k))
+                        report "AXI write " & integer'image(k) & " is " & to_hstring(wr_addr) & " <- " &
+                               to_hstring(wr_data) & ", expected " & to_hstring(st_addr(k)) & " <- " & to_hstring(st_data(k))
                             severity error;
                     end if;
                 else
                     seq_extra <= seq_extra + 1;
-                    report "extra AXI write " & hex(wr_addr) & " <- " & hex(wr_data) severity error;
+                    report "extra AXI write " & to_hstring(wr_addr) & " <- " & to_hstring(wr_data) severity error;
                 end if;
                 k := k + 1;
             end if;
         end if;
     end process axi_side;
 
-    ------------------------------------------------------------- scenario
     scenario : process
-        variable stalled_at_reset   : natural := 0;   -- situations 1 and 5
-        variable pending_at_reset   : natural := 0;   -- situation 2
+        variable stalled_at_reset   : natural := 0;   -- steps 1 and 5 did what they say
+        variable pending_at_reset   : natural := 0;   -- step 2 did what it says
         variable ok                 : boolean;
         variable t                  : natural;
 
@@ -386,24 +345,24 @@ begin
               and stalled_at_reset = 2 and pending_at_reset = 1
               and store_at_reset_edge and n_resets = 5 and runs_with_stores = 6
               and st_n > 100;
-        report "tb_proc_axi_cpu: CPU resets=" & integer'image(n_resets) &
-               " runs with stores=" & integer'image(runs_with_stores) &
-               " | stores taken=" & integer'image(st_n) &
-               " offered while busy (lost)=" & integer'image(n_lost) &
-               " out of sequence=" & integer'image(n_run_err) &
-               " | AXI writes in order=" & integer'image(seq_ok) &
-               " wrong=" & integer'image(seq_bad) & " extra=" & integer'image(seq_extra) &
-               " | AW=" & integer'image(n_aw) & " W=" & integer'image(n_w) & " B=" & integer'image(n_b) &
-               " | protocol_violations=" & integer'image(n_viol) &
-               " requirement_mismatches=" & integer'image(n_req) &
-               " max_in_flight=" & integer'image(max_out) &
-               " | resets while waiting on a full FIFO=" & integer'image(stalled_at_reset) &
-               " with stores queued=" & integer'image(pending_at_reset) &
-               " in a store cycle=" & boolean'image(store_at_reset_edge);
         if ok then
             report "tb_proc_axi_cpu: PASS";
         else
-            report "tb_proc_axi_cpu: FAILED" severity failure;
+            report "tb_proc_axi_cpu: FAILED, CPU resets=" & integer'image(n_resets) &
+                   " runs with stores=" & integer'image(runs_with_stores) &
+                   " | stores taken=" & integer'image(st_n) &
+                   " offered while busy (lost)=" & integer'image(n_lost) &
+                   " out of sequence=" & integer'image(n_run_err) &
+                   " | AXI writes in order=" & integer'image(seq_ok) &
+                   " wrong=" & integer'image(seq_bad) & " extra=" & integer'image(seq_extra) &
+                   " | AW=" & integer'image(n_aw) & " W=" & integer'image(n_w) & " B=" & integer'image(n_b) &
+                   " | protocol_violations=" & integer'image(n_viol) &
+                   " requirement_mismatches=" & integer'image(n_req) &
+                   " max_in_flight=" & integer'image(max_out) &
+                   " | resets while waiting on a full FIFO=" & integer'image(stalled_at_reset) &
+                   " with stores queued=" & integer'image(pending_at_reset) &
+                   " in a store cycle=" & boolean'image(store_at_reset_edge)
+                severity failure;
         end if;
         std.env.finish;
     end process scenario;

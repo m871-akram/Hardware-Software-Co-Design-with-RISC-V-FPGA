@@ -26,7 +26,7 @@ mkdir -p $WD/unisim $WD/xpm $WD/work sim
 "$GHDL" -a --std=08 --work=xpm --workdir=$WD/xpm vhd/sim/xpm_mock.vhd
 FLAGS="--std=08 --work=work --workdir=$WD/work -P$WD/unisim -P$WD/xpm"
 # PS_Link_sim stands in for the Vivado block design (Zynq PS, DDR, HDMI)
-for f in PKG CPU_PO CPU_CSR CPU_CND CPU_PC CPU RAM32 RAM16DP IP_LED IP_PIN \
+for f in PKG CPU_PO CPU_CSR CPU_CND CPU_PC CPU RAM32 IP_LED IP_PIN \
          IP_PLIC IP_CLINT PROC_bus sync_debounce reset_sync \
          hdmi/{HDMI_pkg,ControlEncoder,TERC4Encoder,TMDSEncoder,VideoEncoder} \
          hdmi/{VIC_Interpreter,GeneRGB,Debug_Switch_Sel,OutputSERDES,ClockGen} \

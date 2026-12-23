@@ -1,31 +1,14 @@
--- =============================================================================
--- axi_wr_slave_model.vhd  (helper for the unit benches, not a bench itself)
+-- AXI4 write slave for tb_procaxi_rand and tb_proc_axi_cpu: random READY (whether
+-- VALID is high or not) and B latency, an optional window with both READYs low.
+-- AW and W are queued separately and paired in order (AXI4 has no write
+-- interleaving).
 --
--- AXI4 write slave model with protocol checks, used by tb_procaxi_rand and
--- tb_proc_axi_cpu to test vhd/axi/PROC_AXI.vhd.
---
---   * AWREADY / WREADY: '1' on a random PA % / PW % of the cycles, whether
---     VALID is high or not (so READY may come before, with or after VALID),
---     and '0' on every cycle of an optional stall window (repeated every
---     STALL_PERIOD cycles if STALL_PERIOD > 0).
---   * AW and W are independent: they are queued separately and paired in
---     order (AXI4 has no write interleaving). Each pair is one write: a pulse
---     on wr_ev with its address and data.
---   * B: one response per write, in order, BMIN..BMAX cycles after the write,
---     held until BREADY. Every BERR_EVERY-th response is SLVERR.
---   * AXI rule checks, counted in n_viol (AMBA AXI IHI0022):
---       - VALID must stay high, with a stable payload, until its handshake
---         (A3.2.1);
---       - AWVALID / WVALID / ARVALID low during reset (A3.1.2);
---       - no X on the master's VALID/READY outputs;
---       - WLAST = 1 on the only beat of a single-beat burst (A3.4.1).
---   * PROC_AXI requirement checks, counted in n_req:
---       - every AW is one 4-byte INCR beat: AWLEN = 0, AWSIZE = "010",
---         AWBURST = INCR; every W beat has WSTRB = "1111";
---       - BREADY always 1; read channel idle (ARVALID = RREADY = 0);
---       - at most MAX_OUT writes in flight (AW handshakes not yet answered
---         on B).
--- =============================================================================
+-- n_viol counts AXI rule violations (AMBA AXI, IHI0022): VALID or its payload
+-- changed before the handshake (A3.2.1), a VALID high in reset (A3.1.2), WLAST low
+-- on the only beat (A3.4.1), X on a VALID/READY output.
+-- n_req counts breaches of PROC_AXI's own contract: one 4-byte INCR beat per AW,
+-- WSTRB = 1111, BREADY always 1, read channel idle, at most MAX_OUT writes in
+-- flight (AW handshakes not yet answered on B).
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -102,7 +85,7 @@ begin
         variable s2             : positive := 1 + (SEED * 7919) mod 2147483000;
         variable r              : real;
         variable awr, wr, bv    : std_logic := '0';   -- driven READY / BVALID
-        variable p_awv, p_awr   : std_logic := '0';
+        variable p_awv, p_awr   : std_logic := '0';   -- p_*: the previous cycle
         variable p_wv, p_wr     : std_logic := '0';
         variable p_awaddr       : std_logic_vector(31 downto 0);
         variable p_awlen        : std_logic_vector(7 downto 0);
@@ -150,7 +133,6 @@ begin
             else
                 cyc := cyc + 1;
 
-                -- (1) the master's outputs must be clean and the read side idle
                 if is_x(awvalid) or is_x(wvalid) or is_x(bready) or is_x(arvalid) or is_x(rready) then
                     viol("X on a VALID/READY output of the master");
                 end if;
@@ -161,7 +143,7 @@ begin
                     req("BREADY not held high");
                 end if;
 
-                -- (2) VALID held, payload stable, until the handshake
+                -- VALID held, payload stable, until the handshake
                 if p_awv = '1' and p_awr = '0' then
                     if awvalid /= '1' then
                         viol("AWVALID dropped before AWREADY");
@@ -177,7 +159,7 @@ begin
                     end if;
                 end if;
 
-                -- (3) handshakes of this edge (awr/wr/bv = values of the cycle)
+                -- awr, wr and bv still hold what this cycle drove
                 if awvalid = '1' and awr = '1' then
                     if awlen /= x"00" or awsize /= "010" or awburst /= "01" then
                         req("AW not a single 4-byte INCR beat (AWLEN/AWSIZE/AWBURST)");
@@ -212,7 +194,6 @@ begin
                     bv := '0';
                 end if;
 
-                -- (4) pair AW with W, in order: one write per pair
                 if awh < awt and wh < wt then
                     wr_ev   <= '1';
                     wr_addr <= awq(awh mod QN);
@@ -230,7 +211,6 @@ begin
                     bt := bt + 1;
                 end if;
 
-                -- (5) next B response (held until BREADY)
                 if bv = '0' and bh < bt then
                     if bt_q(bh mod QN) <= cyc then
                         bv := '1';
@@ -242,13 +222,12 @@ begin
                     end if;
                 end if;
 
-                -- (6) remember this cycle (VALID, READY, payload) for check (2)
                 p_awv := awvalid;  p_awr := awr;
                 p_awaddr := awaddr;  p_awlen := awlen;  p_awsize := awsize;  p_awburst := awburst;
                 p_wv := wvalid;    p_wr := wr;
                 p_wdata := wdata;  p_wstrb := wstrb;  p_wlast := wlast;
 
-                -- (7) READY for the next cycle
+                -- READY for the next cycle
                 if STALL_LEN = 0 or cyc < STALL_START then
                     stall := false;
                 elsif STALL_PERIOD = 0 then

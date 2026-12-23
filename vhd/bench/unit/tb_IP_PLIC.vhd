@@ -1,25 +1,7 @@
 -- deps: vhd/PKG.vhd vhd/IP_PLIC.vhd
--- =============================================================================
--- tb_IP_PLIC: self-checking unit bench for the PLIC claim/complete logic.
---
--- The bench drives the PLIC's bus port exactly like the CPU does: one bus
--- access lasts one clock cycle (CPU states S_lecture_Mem / S_ecriture_Mem),
--- and the read data comes back on datao the cycle after. Because it controls
--- every cycle, it can make a button press land in the very cycle of a claim
--- read, which an autotest can only hit by chance.
---
--- Checks:
---   A. a claim READ returns the source ID and acknowledges it, exactly once;
---   B. a WRITE to claim/complete is ignored (standard "read claim ... write
---      complete" handlers must not acknowledge twice);
---   C. a press in the same cycle as a claim read is kept and stays claimable
---      (the old PLIC lost track of it: pending = 1, claim = 0, MEIP stuck);
---   D. a long press pulse (the autotest testbench holds it 15 cycles) is one
---      interrupt, even if it is claimed while the line is still high;
---   E. a source that is not enabled is pending but cannot be claimed;
---   F. software writes to the pending register stay consistent with claim;
---   G. priority: UART (ID 1) is claimed before the buttons (ID 2).
--- =============================================================================
+-- PLIC claim/complete logic. The bench controls every bus cycle, so it can make a
+-- button press land in the very cycle of a claim read, which an autotest can only
+-- hit by chance.
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -77,8 +59,8 @@ begin
             wait for 1 ns;
         end procedure;
 
-        -- One-cycle bus read. The PLIC registers its answer on the edge that
-        -- ends the access, so datao is read right after that edge.
+        -- One-cycle bus read, as in the CPU's S_lecture_Mem. The PLIC registers its
+        -- answer on the edge that ends the access: datao is read right after it.
         procedure bus_read (a : in waddr; d : out w32) is
         begin
             addr <= a;
@@ -129,7 +111,6 @@ begin
             tick;
         end procedure;
     begin
-        -- Reset ---------------------------------------------------------------
         rst <= '1';
         tick;
         tick;
@@ -139,7 +120,7 @@ begin
         expect_read(A_PENDING, x"0000_0000", "reset: pending");
         expect_read(A_CLAIM,   x"0000_0000", "reset: claim");
 
-        -- A. A claim read acknowledges, exactly once ---------------------------
+        -- A. A claim read acknowledges, exactly once
         bus_write(A_ENABLE, x"0000_0004");
         press;
         expect_meip('1', "A: a press raises meip");
@@ -149,7 +130,8 @@ begin
         expect_read(A_CLAIM,   x"0000_0000", "A: second claim read (already claimed)");
         expect_read(A_PENDING, x"0000_0000", "A: pending after the claim");
 
-        -- B. Writes to claim/complete are ignored ------------------------------
+        -- B. Writes to claim/complete are ignored: a handler that reads claim, then
+        -- writes complete, must not acknowledge twice
         press;
         bus_write(A_CLAIM, x"0000_0002");
         bus_write(A_CLAIM, x"0000_0000");
@@ -158,7 +140,7 @@ begin
         expect_read(A_CLAIM,   x"0000_0002", "B: claim read after the writes");
         expect_read(A_CLAIM,   x"0000_0000", "B: claimed once");
 
-        -- C. A press in the very cycle of the claim read -----------------------
+        -- C. A press in the very cycle of the claim read
         press;                           -- press 1 is pending
         addr <= A_CLAIM;                 -- claim read of press 1 ...
         we   <= '0';
@@ -179,7 +161,8 @@ begin
         expect_meip('0', "C: everything claimed");
         expect_read(A_CLAIM,   x"0000_0000", "C: nothing left");
 
-        -- D. A 15-cycle pulse is one press, even if claimed while still high ---
+        -- D. A long pulse (IP_ITPush gives 15 cycles in tb_autotest) is one press, even
+        -- if claimed while still high
         push <= '1';
         tick;
         tick;
@@ -195,7 +178,7 @@ begin
         expect_read(A_CLAIM,   x"0000_0000", "D: no second claim for the same press");
         expect_read(A_PENDING, x"0000_0000", "D: nothing pending");
 
-        -- E. A disabled source is pending but not claimable --------------------
+        -- E. A disabled source is pending but not claimable
         bus_write(A_ENABLE, x"0000_0000");
         press;
         expect_meip('0', "E: a disabled source does not raise meip");
@@ -207,7 +190,7 @@ begin
         expect_read(A_CLAIM,   x"0000_0002", "E: now it can be claimed");
         expect_meip('0', "E: claimed");
 
-        -- F. Software writes to the pending register ---------------------------
+        -- F. Software writes to the pending register
         bus_write(A_PENDING, x"0000_0004");
         expect_meip('1', "F: a software-set pending bit raises meip");
         expect_read(A_CLAIM,   x"0000_0002", "F: and is claimable");
@@ -216,7 +199,7 @@ begin
         expect_meip('0', "F: a software clear drops meip");
         expect_read(A_CLAIM,   x"0000_0000", "F: nothing to claim");
 
-        -- G. Priority: lowest ID first (UART = 1, buttons = 2) -----------------
+        -- G. Priority: lowest ID first (UART = 1, buttons = 2)
         bus_write(A_ENABLE, x"0000_0006");
         uart <= '1';
         push <= '1';

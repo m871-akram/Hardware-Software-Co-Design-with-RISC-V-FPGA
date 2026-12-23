@@ -79,7 +79,7 @@ begin
             else
                 mcause_q  <= mcause_d;
                 mip_q     <= mip_d;
-                mie_q     <= mie_d;  
+                mie_q     <= mie_d;
                 mstatus_q <= mstatus_d;
                 mtvec_q   <= mtvec_d;
                 mepc_q    <= mepc_d;
@@ -90,25 +90,23 @@ begin
     -- Processus combinatoire pour la gestion des CSR
     csr_register_main : process (all)
     begin
-        -- Valeurs par défaut 
+        -- Valeurs par défaut
         mcause_d  <= mcause_q;
         mip_d     <= mip_q;
-        mie_d     <= mie_q;  
+        mie_d     <= mie_q;
         mstatus_d <= mstatus_q;
         mtvec_d   <= mtvec_q;
         mepc_d    <= mepc_q;
 
-        -- Gestion de mcause (sujet §3.2.2, figure 5 : pas de mcause_we) : écrit
-        -- à chaque cycle où irq = '1', même avec MIE = 0 (sans trap) et pendant
-        -- un traitant, où une autre source peut changer la cause : le traitant
-        -- doit lire mcause en premier. RISC-V ne l'écrirait qu'à l'entrée en trap.
+        -- mcause est écrit à chaque cycle où irq = '1', même sans trap (§3.2.2,
+        -- figure 5 ; RISC-V attend le trap) : un traitant doit le lire en premier
         if irq = '1' then
             mcause_d <= mcause;
         end if;
 
         -- Gestion de mip
-        mip_d(7)  <= mtip; 
-        mip_d(11) <= meip; 
+        mip_d(7)  <= mtip;
+        mip_d(11) <= meip;
         mip_d(31 downto 12) <= (others => '0');
         mip_d(10 downto 8)  <= (others => '0');
         mip_d(6 downto 0)   <= (others => '0');
@@ -127,17 +125,14 @@ begin
             mie_d <= CSR_write(TO_CSR, mie_q, cmd.CSR_WRITE_mode);
         end if;
 
-        -- Gestion de mstatus : seul MIE (bit 3) bouge, comme le demande le sujet
-        -- (annexe F.4, note 18 : "On utilisera cette simplification") : mret
-        -- force MIE <- 1, l'entrée en trap force MIE <- 0. RISC-V passerait
-        -- par MPIE (bit 7) ; ici le bit 7 n'est qu'un bit lu/écrit par csrr*.
+        -- MIE (bit 3) seul, sans MPIE : simplification de l'annexe F.4, note 18
         if cmd.MSTATUS_mie_set = '1' then          -- mret
             mstatus_d(3) <= '1';
         elsif cmd.MSTATUS_mie_reset = '1' then     -- entrée en trap
             mstatus_d(3) <= '0';
         end if;
 
-        -- Gestion de mstatus 
+        -- Gestion de mstatus
         if cmd.CSR_we = CSR_mstatus then
             mstatus_d <= CSR_write(TO_CSR, mstatus_q, cmd.CSR_WRITE_mode);
         end if;
@@ -145,7 +140,7 @@ begin
         -- Gestion de mtvec
         if cmd.CSR_we = CSR_mtvec then
             mtvec_d <= CSR_write(TO_CSR, mtvec_q, cmd.CSR_WRITE_mode);
-            mtvec_d(1 downto 0) <= "00";  
+            mtvec_d(1 downto 0) <= "00";
         end if;
 
         -- Gestion de mepc
@@ -155,7 +150,7 @@ begin
             elsif cmd.MEPC_sel = MEPC_from_csr then
                 mepc_d <= CSR_write(TO_CSR, mepc_q, cmd.CSR_WRITE_mode);
             end if;
-            mepc_d(1 downto 0) <= "00";  
+            mepc_d(1 downto 0) <= "00";
         end if;
 
         -- Sélection de la sortie csr

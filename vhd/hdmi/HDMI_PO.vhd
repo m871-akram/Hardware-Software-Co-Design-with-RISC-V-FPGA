@@ -164,7 +164,6 @@ begin
 				video_q <= video_d;
 				data_type_q <= data_type_d;
 				ctl_q <= cmd.ctl;
-				-- counts the characters of the packet being sent (wraps every 32)
 				if data_type_q = DATA_AVI then
 					avi_char_q <= avi_char_q + 1;
 				else
@@ -210,18 +209,15 @@ begin
 	AVI_HB(0) <= avi_packet_id;
 	AVI_HB(1) <= std_logic_vector(avi_info_q.version); 
 	AVI_HB(2) <= "000" & std_logic_vector(avi_info_q.length); 
-	-- The checksum and the ECC bytes are computed from the actual AVI fields
-	-- (they change with the video mode), not hard-coded.  They only change when
-	-- avi_info_q does (settled 2 cycles later; one packet goes out per frame), so
-	-- they are registered: the adder and XOR trees then stay out of the path to
-	-- the TERC4 encoders and serializers.  The functions are called in concurrent
-	-- assignments, so a simulator only re-evaluates them when an AVI field changes.
+	-- Registered to keep the checksum adder and the ECC XOR trees out of the path
+	-- to the TERC4 encoders and serializers. The 2-cycle delay is harmless:
+	-- avi_info_q only changes with the video mode, and one packet goes out per frame.
 	avi_pb0_c <= avi_checksum(AVI_HB(2 downto 0), AVI_PB(27 downto 1));
-	avi_ecc_c(0) <= bch_ecc(AVI_PB(6 downto 0));       -- (PB0 = avi_pb0_q)
+	avi_ecc_c(0) <= bch_ecc(AVI_PB(6 downto 0));
 	avi_ecc_c(1) <= bch_ecc(AVI_PB(13 downto 7));
 	avi_ecc_c(2) <= bch_ecc(AVI_PB(20 downto 14));
 	avi_ecc_c(3) <= bch_ecc(AVI_PB(27 downto 21));
-	avi_ecc_c(4) <= bch_ecc(AVI_HB(2 downto 0));        -- header ECC
+	avi_ecc_c(4) <= bch_ecc(AVI_HB(2 downto 0));
 
 	avi_check_bytes : process (pixel_clk)
 	begin
@@ -319,10 +315,9 @@ begin
 				enc_type_s <= ENCODING_AUXILIARY;
 		end case;
 
-		-- Pixel request.  The pixel taken now is registered into video_q and is
-		-- encoded NEXT cycle, when data_type_q = DATA_VIDEO.  So ack must be raised
-		-- one cycle ahead, from data_type_d.  (Acking from data_type_q showed the
-		-- first pixel of each line twice and dropped the last one.)
+		-- video_q registers the pixel taken now and it is encoded on the next cycle, so
+		-- ack comes from data_type_d: from data_type_q, each line would show its first
+		-- pixel twice and lose its last one.
 		if data_type_d = DATA_VIDEO and valid = '1' and rst = '0' and cmd.rst = '0' then
 			ack <= '1';
 		end if;

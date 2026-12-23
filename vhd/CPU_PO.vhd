@@ -88,7 +88,7 @@ architecture RTL of CPU_PO is
     signal SLT : std_logic;
     signal JMP : std_logic;
 
-    -- Fonction permettant de couper un registre 
+    -- Fonction permettant de couper un registre
     -- de manière à ce qu'il corresponde à ce que l'on veut
     impure function reg_to_load (RF_SIZE_sel    : RF_SIZE_select;
                                  RF_SIGN_enable : std_logic)
@@ -109,7 +109,7 @@ architecture RTL of CPU_PO is
                     res(15 downto 0)  := mem_datain(31 downto 16);
                     res(31 downto 16) := (others => sign_bit);
                 end if;
-            when RF_SIZE_byte => 
+            when RF_SIZE_byte =>
                 if AD_q(1) = '0' then
                     if AD_q(0) = '0' then
                         sign_bit := mem_datain(7) and RF_SIGN_enable;
@@ -189,7 +189,7 @@ begin
     gpr_input_selection : process (all)
         variable rf_dest : integer range 0 to ALU_res'length-1;
     begin
-        
+
         -- Les registres prennent leur ancienne valeur par défaut
         PC_d  <= PC_q;
         RF_d  <= RF_q;
@@ -199,9 +199,7 @@ begin
         pout_d <= pout_q;
         pout_valid_d <= false;
 
-        -- RF_value est un signal combinatoire : il lui faut une valeur dans
-        -- tous les cas. Sans celle-ci (RF_we = '0' ou DATA_sel inconnu), il
-        -- devait garder son ancienne valeur => latch de 32 bits à la synthèse
+        -- Sans cette valeur par défaut, RF_value serait un latch de 32 bits
         RF_value <= w32_zero;
 
         -- Sélection des registres rs1 et rs2.
@@ -213,7 +211,7 @@ begin
             case cmd.PC_sel is
                 when PC_from_alu =>
                     PC_d <= ALU_res(31 downto 1) & '0';
-                when PC_mtvec => 
+                when PC_mtvec =>
                     PC_d <= MTVEC_value;
                 when PC_rstvec =>
                     PC_d <= RESET_VECTOR;
@@ -227,18 +225,18 @@ begin
 
         if cmd.RF_we = '1' then
             rf_dest := to_integer(IR_q(11 downto 7));
-            -- Met le registre a jour en prenant en compte  si les données 
+            -- Met le registre a jour en prenant en compte  si les données
             -- proviennent de la mémoire, de l'alu, du shifter ou de slt.
             case cmd.DATA_sel is
-                when DATA_from_alu => 
+                when DATA_from_alu =>
                     RF_value <= ALU_res;
                 when DATA_from_logical =>
                     RF_value <= LOGICAL_res;
-                when DATA_from_mem => 
-                    -- Suivant la taille sélectionné et l'extension de signe 
+                when DATA_from_mem =>
+                    -- Suivant la taille sélectionné et l'extension de signe
                     -- on ne load pas de la même manière
                     RF_value <= reg_to_load(cmd.RF_SIZE_sel, cmd.RF_SIGN_enable);
-                when DATA_from_pc => 
+                when DATA_from_pc =>
                     RF_value <= PC_x + PC_y;
                 when DATA_from_slt =>
                     RF_value <= (31 downto 1 => '0') & SLT;
@@ -274,8 +272,8 @@ begin
     -- qui seront "transformés" en signaux binaires par l'outil de synthèse logique
 
     -- Sélection de l'entrée Y sur l'UAL
-    ALU_y <= RS2_q when cmd.ALU_Y_sel = ALU_Y_rf_rs2 else 
-             immI  when cmd.ALU_Y_sel = ALU_Y_immI   else 
+    ALU_y <= RS2_q when cmd.ALU_Y_sel = ALU_Y_rf_rs2 else
+             immI  when cmd.ALU_Y_sel = ALU_Y_immI   else
              (others => 'U');
 
     -- Sélection de l'opération effectiée par l'UAL
@@ -289,14 +287,14 @@ begin
                    RS1_q or  ALU_y when cmd.LOGICAL_op = LOGICAL_or  else
                    RS1_q xor ALU_y when cmd.LOGICAL_op = LOGICAL_xor else
                    (others => 'U');
-                   
+
     -- Sélection de l'entrée Y sur le SHIFTER
     SHIFTER_y <= RS2_q(4 downto 0)  when cmd.SHIFTER_Y_sel = SHIFTER_Y_rs2   else
                  IR_q(24 downto 20) when cmd.SHIFTER_Y_sel = SHIFTER_Y_ir_sh else
                  (others => 'U');
 
     -- Sélection de l'opération effectuée par le SHIFTER
-    SHIFTER_res <= SHIFT_RIGHT(RS1_q, to_integer(SHIFTER_y)) 
+    SHIFTER_res <= SHIFT_RIGHT(RS1_q, to_integer(SHIFTER_y))
                         when cmd.SHIFTER_op = SHIFT_rl else
                    unsigned(SHIFT_RIGHT(signed(RS1_q), to_integer(SHIFTER_y)))
                         when cmd.SHIFTER_op = SHIFT_ra else
@@ -305,7 +303,7 @@ begin
                    (others => 'U');
 
     -- Sélection de l'entrée Y sur l'additionneur de AD
-    AD_y <= immI 
+    AD_y <= immI
                 when cmd.AD_Y_sel = AD_Y_immI else
             (31 downto 11 => IR_q(31) ) & IR_q(30 downto 25)
                                          & IR_q(11 downto 7)
@@ -318,7 +316,7 @@ begin
             (others => 'U');
 
     -- Sélection de l'entrée Y sur l'additionneur de PC
-    PC_y <= x"00000004" 
+    PC_y <= x"00000004"
                 when cmd.PC_Y_sel = PC_Y_cst_x04 else
             IR_q(31 downto 12) & (11 downto 0 => '0')
                 when cmd.PC_Y_sel = PC_Y_immU    else

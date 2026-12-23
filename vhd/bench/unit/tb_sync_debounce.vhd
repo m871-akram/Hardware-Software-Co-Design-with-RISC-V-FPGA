@@ -1,19 +1,6 @@
 -- deps: vhd/sync_debounce.vhd
--- =============================================================================
--- tb_sync_debounce: self-checking unit bench for the button/switch input
--- conditioner (2-flip-flop synchronizer + debounce).
---
--- The input changes are deliberately NOT aligned with the clock, as on the
--- board. Checks:
---   1. a glitch one cycle shorter than the debounce time gives no edge;
---   2. a bouncing press gives exactly one clean rising edge, and only once
---      the input has been stable for the whole debounce time;
---   3. a short drop while the button is held gives no falling edge;
---   4. a bouncing release gives exactly one clean falling edge;
---   5. synchronizer only (DEBOUNCE_CYCLES = 0): the output follows the input
---      exactly 2 clock edges later and nothing is filtered;
---   6. reset forces the debounced output to 0 (button "not pressed").
--- =============================================================================
+-- sync_debounce, as a debounced push button and as a plain synchronizer. The inputs
+-- never move on a clock edge: on the board they are asynchronous.
 library ieee;
 use ieee.std_logic_1164.all;
 
@@ -85,14 +72,14 @@ begin
         cycles(5);
         wait for 3 ns;
 
-        -- 1. Glitch of DB-1 cycles: filtered ------------------------------------
+        -- 1. Glitch of DB-1 cycles: filtered
         drive('1', DB - 1);
         drive('0', 3 * DB);
         assert rises = 0 and btn_db = "0"
             report "1: a glitch shorter than the debounce time must give no edge"
             severity failure;
 
-        -- 2. Bouncing press: one clean edge --------------------------------------
+        -- 2. Bouncing press: one clean edge
         drive('1', 3);
         drive('0', 2);
         drive('1', 5);
@@ -112,14 +99,14 @@ begin
         assert last_rise <= t_stable + (DB + 4) * T
             report "2: press accepted too late" severity failure;
 
-        -- 3. Short drop while held: no falling edge ----------------------------
+        -- 3. Short drop while held: no falling edge
         drive('0', DB - 1);
         drive('1', 3 * DB);
         assert falls = 0 and btn_db = "1"
             report "3: a short drop while held must give no falling edge"
             severity failure;
 
-        -- 4. Bouncing release: one clean falling edge -----------------------------
+        -- 4. Bouncing release: one clean falling edge
         drive('0', 2);
         drive('1', 3);
         drive('0', 1);
@@ -134,7 +121,7 @@ begin
             report "4: release accepted before the input was stable for DB cycles"
             severity failure;
 
-        -- 5. Synchronizer only: 2-edge latency, no filtering -----------------------
+        -- 5. Synchronizer only: 2-edge latency, no filtering
         wait until rising_edge(clk);
         wait for 3 ns;
         sw <= "01";
@@ -155,7 +142,7 @@ begin
         wait for 1 ns;
         assert sw_sync = "01" report "5: ... and last one cycle" severity failure;
 
-        -- 6. Reset clears the debounced output -------------------------------------
+        -- 6. Reset clears the debounced output
         drive('1', 3 * DB);
         assert btn_db = "1" and rises = 2 report "6: second press not seen" severity failure;
         rst <= '1';

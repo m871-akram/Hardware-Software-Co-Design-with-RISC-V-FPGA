@@ -1,99 +1,34 @@
--- deps: vhd/reset_sync.vhd vhd/hdmi/HDMI_pkg.vhd vhd/hdmi/ControlEncoder.vhd vhd/hdmi/TERC4Encoder.vhd vhd/hdmi/VideoEncoder.vhd vhd/hdmi/TMDSEncoder.vhd vhd/hdmi/VIC_Interpreter.vhd vhd/hdmi/OutputSERDES.vhd vhd/hdmi/ClockGenApprox.vhd vhd/hdmi/HDMI_PC.vhd vhd/hdmi/HDMI_PO.vhd vhd/hdmi/HDMI_Controller.vhd vhd/hdmi/HDMI_simple.vhd vhd/hdmi/HDMI_AXI_Slave.vhd vhd/hdmi/HDMI_AXI_Master.vhd vhd/hdmi/HDMI_AXI.vhd
+-- deps: vhd/reset_sync.vhd vhd/hdmi/HDMI_pkg.vhd vhd/hdmi/ControlEncoder.vhd vhd/hdmi/TERC4Encoder.vhd vhd/hdmi/VideoEncoder.vhd vhd/hdmi/TMDSEncoder.vhd vhd/hdmi/VIC_Interpreter.vhd vhd/hdmi/OutputSERDES.vhd vhd/hdmi/ClockGenApprox.vhd vhd/hdmi/HDMI_PC.vhd vhd/hdmi/HDMI_PO.vhd vhd/hdmi/HDMI_Controller.vhd vhd/hdmi/HDMI_simple.vhd vhd/bench/unit/hdmi_tap.vhd vhd/hdmi/HDMI_AXI_Slave.vhd vhd/hdmi/HDMI_AXI_Master.vhd vhd/hdmi/HDMI_AXI.vhd
 -- libs: unisim=vhd/sim/unisim_mock.vhd
--- =============================================================================
--- tb_hdmi_axi_rst: why PROC resets the HDMI DDR reader and the raster
--- TOGETHER, and never on the reset button (the reset policy of PROC.vhd,
--- see C_RST_AXI_SYNC).
 --
--- The picture is not framed. The DDR reader (HDMI_AXI) streams framebuffer
--- pixels 0, 1, 2... into a FIFO; the raster (HDMI_simple) takes one pixel per
--- video character. They stay aligned only because both start together, at
--- pixel 0 and at row 0, col 0, and then count the same pixels. If one side
--- restarts and the other does not, the picture stays shifted for good.
+-- Why PROC resets the HDMI DDR reader and the raster together, and never with the
+-- reset button (C_RST_AXI_SYNC in PROC.vhd). Nothing marks the start of a frame in
+-- the pixel stream: HDMI_AXI reads framebuffer pixels 0, 1, 2... into a FIFO, and
+-- HDMI_simple takes one per video character. They agree only because both start
+-- from pixel 0 together; if one side restarts alone, the picture stays shifted for
+-- good.
 --
--- Under test, REAL code: HDMI_AXI with HDMI_AXI_Slave and HDMI_AXI_Master (the
--- DDR reader); HDMI_simple with ClockGenApprox, HDMI_PC (after a reset it
--- waits for reset_mem_ack, i.e. for the flushed FIFO, then starts a frame),
--- HDMI_PO and the TMDS encoders; and two reset_sync, wired like in PROC:
---     rst     = reset_sync(button or not lock)   CPU and peripherals
---     rst_axi = reset_sync(not lock)             PS_Link's axi_rst, HDMI_simple's rst
--- Models:
---   - HDMI_simple's MMCM (inside ClockGenApprox), bound by the configuration
---     below instead of vhd/sim/unisim_mock.vhd (shared with other benches),
---     which ignores RST and locks at 100 ns for good. Like the real MMCME2 it
---     honours RST, and ClockGenApprox drives RST with HDMI_simple's rst, i.e.
---     with rst_axi: while RST = '1' it is unlocked and its output clocks are
---     stopped; it locks LOCK_T after RST falls (2 us, far shorter than a real
---     lock, to keep the run short). Its outputs are the input clock, as in the
---     mock. Case (v) makes it ignore RST;
---   - the FIFO, like fifo_generator_0 in config/ps_link.tcl: independent
---     clocks, standard (not first-word-fall-through), 256 x 64 bits,
---     prog_full from 120 words, reset by hdmi_reset_mem only. Its flags are
---     exact (a real dual-clock FIFO updates them a few cycles late);
---   - the read path to DDR (axi_smc, then the PS HP0 port) as one AXI slave,
---     reset by aresetn like axi_smc: a burst in flight is dropped. The
---     framebuffer pixel p has the colour 0x800000 + p, so a colour tells
---     which pixel it is;
---   - an HDMI "sink": it TMDS-decodes the characters sent to the 3 serializers
---     (taps, as in tb_hdmi_align) and checks that every pixel of every frame
---     is the framebuffer pixel of its row and column.
+-- The real HDMI_AXI, HDMI_simple and reset_sync are wired as in PROC. The bench
+-- models the FIFO, the DDR read port (HP0), HDMI_simple's MMCM (unisim_mock ignores
+-- RST, the real one does not) and an HDMI sink that compares every pixel of every
+-- frame. A 256x24 mode replaces 1280x720 to keep the run short.
 --
--- Small frames, to keep the run short (a few seconds). The configurations
--- below give HDMI_PO a VIC_Interpreter that returns a 256x24 mode (blanking:
--- 48 columns, 5 lines) instead of 1280x720, and give HDMI_AXI_Slave
--- SCREEN_SIZE_IN_WORDS = 256*24/2 (one 64-bit word holds 2 pixels). Nothing
--- else changes.
+-- The two frames after each of these events must be aligned:
+--   1. power-up: HDMI_simple's MMCM locks only after rst_axi falls;
+--   2. a press of the reset button in mid-frame (that frame must stay aligned too);
+--   3. a loss of PROC's lock in mid-frame, which also stops the pixel clock;
+--   4. the same with the pixel clock kept running: the realignment must not depend
+--      on that clock stopping.
 --
--- Generic POLICY (the unit runner uses the default, "proc"):
---   "proc"      the policy of PROC.vhd: axi_rst = HDMI_simple's rst = rst_axi
---               (tb_PROC_wiring checks that PROC.vhd is wired so). Cases, in
---               this order:
---               (ii) power-up, in the board's order: PROC's MMCM locks late;
---                    16 clk_proc edges later rst_axi falls, which releases the
---                    DDR reader AND the RST of HDMI_simple's MMCM: that MMCM
---                    locks, and the pixel clock starts, only after the AXI
---                    release (checked). Frames 1 and 2 are aligned;
---               (i)  the reset button (a CPU-only reset) pressed mid-frame while
---                    the picture streams: frames 3 (the press), 4 and 5 are
---                    aligned;
---               (iv) a loss of PROC's lock mid-frame, in the board's order:
---                    rst_axi resets both sides and HDMI_simple's MMCM, so the
---                    pixel clock stops (checked: no edge from 2 pixel periods
---                    after the unlock until the AXI side leaves reset); the
---                    MMCM locks again LOCK_T
---                    after that, and the two frames after the restart are
---                    aligned;
---               (v)  the same loss of lock with HDMI_simple's clock kept
---                    running (its MMCM made to ignore RST, as the unisim mock
---                    does; checked: the clock does run): only HDMI_simple's rst
---                    holds the raster back. The two frames after are aligned.
---                    This is the order the old power-up case (ii) showed while
---                    the bench used the mock: HDMI_simple's clock running before
---                    the AXI side leaves reset. The board never does that (the
---                    MMCM's RST is rst_axi), but the case shows that the
---                    realignment does not depend on the pixel clock stopping.
---   Negative controls; with them some checks must fail:
---   "axi_only"  (iii) the rejected policy: the button also resets the AXI side
---               (axi_rst = rst) but not HDMI_simple: the press leaves the
---               picture misaligned (frames 3 to 5) until something resets
---               both sides again (here the loss of lock of case (iv));
---   "hdmi_free" HDMI_simple's rst tied to '0' (the old wiring), so its MMCM is
---               never reset either and locks at once: the raster starts long
---               before the reader, so frames 1 and 2 are already misaligned.
--- Generic EXPECT_MISALIGNED (default false) turns the bench into a negative
--- control: a failed check is reported as a note, and the bench prints PASS only
--- if the bench's own misalignment check failed on at least one complete frame
--- (24 lines of 256 pixels). vhd/bench/unit/tb_hdmi_axi_rst_neg.vhd runs POLICY = "axi_only"
--- so, which makes the unit runner guard the detector too. By hand, after
--- "bash scripts/run_unit_tests.sh tb_hdmi_axi_rst" (LLVM or GCC GHDL; with
--- mcode use ghdl -r and the runner's flags), e.g.:
---   ghdl_work/unit/tb_hdmi_axi_rst/tb_hdmi_axi_rst -gPOLICY=hdmi_free --assert-level=error
---     (must FAIL), and with -gEXPECT_MISALIGNED=true added (must PASS).
--- =============================================================================
+-- POLICY = "proc" is the wiring of PROC.vhd (tb_PROC_wiring checks that it is). The
+-- other two must misalign the picture: "axi_only" (the button also resets the DDR
+-- reader; run by tb_hdmi_axi_rst_neg) and "hdmi_free" (HDMI_simple's rst tied to '0';
+-- by hand: ghdl_work/unit/tb_hdmi_axi_rst/tb_hdmi_axi_rst -gPOLICY=hdmi_free). With
+-- EXPECT_MISALIGNED, a failed check is only noted and the bench passes only if it
+-- saw a complete misaligned frame.
 
 library ieee;
 use ieee.std_logic_1164.all;
-use work.HDMI_pkg.all;
 
 package tb_hdmi_axi_rst_pkg is
     -- Frame geometry, used by the VIC_Interpreter model, HDMI_AXI_Slave and the sink
@@ -106,40 +41,11 @@ package tb_hdmi_axi_rst_pkg is
     -- HDMI_simple's MMCM model: lock time after RST falls
     constant LOCK_T : time := 2 us;
 
-    -- 10-bit characters handed to the serializers: ch0 = blue, ch1 = green, ch2 = red
-    signal tap_ch0, tap_ch1, tap_ch2 : tmds_signal;
-
     -- HDMI_simple's MMCM model: its LOCKED output (copied), and the bench's
-    -- switch that makes it ignore RST (case (v))
+    -- switch that makes it ignore RST (case 4)
     signal hdmi_locked     : std_logic;
     signal hdmi_ignore_rst : boolean := false;
 end package;
-
-
-library ieee;
-use ieee.std_logic_1164.all;
-use work.HDMI_pkg.all;
-use work.tb_hdmi_axi_rst_pkg.all;
-
--- Same ports as OutputSERDES: records the character instead of serializing it.
-entity tb_hdmi_axi_rst_tap is
-    generic (CH : natural);
-    port (
-        D       : in  tmds_signal;
-        rst     : in  std_logic;
-        clk     : in  std_logic;
-        clk_div : in  std_logic;
-        q       : out std_logic
-    );
-end entity;
-
-architecture spy of tb_hdmi_axi_rst_tap is
-begin
-    g0 : if CH = 0 generate tap_ch0 <= D; end generate;
-    g1 : if CH = 1 generate tap_ch1 <= D; end generate;
-    g2 : if CH = 2 generate tap_ch2 <= D; end generate;
-    q <= D(0);
-end architecture;
 
 
 library ieee;
@@ -193,14 +99,11 @@ library ieee;
 use ieee.std_logic_1164.all;
 use work.tb_hdmi_axi_rst_pkg.all;
 
--- HDMI_simple's MMCM (MMCME2_BASE_inst_1 in ClockGenApprox), honouring RST as
--- the real MMCME2 does: while RST is not '0', LOCKED = '0' and every output
--- clock is stopped (held at '0'); LOCK_T after RST falls it locks again. Every
--- output clock is CLKIN1 (no multiplication or division, as in the unisim
--- mock), switched on and off on a falling edge of CLKIN1, so without runt
--- pulses. When the bench sets hdmi_ignore_rst, a locked model ignores RST
--- (stays locked, clocks running), like the unisim mock. Same generics and
--- ports as MMCME2_BASE.
+-- HDMI_simple's MMCM (MMCME2_BASE_inst_1 in ClockGenApprox), honouring RST as the
+-- real MMCME2 does: while RST is not '0' it is unlocked and its clocks are stopped;
+-- it locks LOCK_T after RST falls. Every output clock is CLKIN1, as in unisim_mock,
+-- gated on its falling edge (no runt pulse). With hdmi_ignore_rst, a locked model
+-- ignores RST like unisim_mock. Same generics and ports as MMCME2_BASE.
 entity tb_hdmi_axi_rst_mmcm is
     generic (
         CLKFBOUT_MULT_F  : real    := 5.0;
@@ -289,17 +192,17 @@ configuration tb_hdmi_axi_rst_hdmi_cfg of HDMI_simple is
                     for po
                         for GEN_TMDS_SERDES(0)
                             for serializer_0 : OutputSERDES
-                                use entity work.tb_hdmi_axi_rst_tap(spy) generic map (CH => 0);
+                                use entity work.hdmi_tap(spy) generic map (CH => 0);
                             end for;
                         end for;
                         for GEN_TMDS_SERDES(1)
                             for serializer_0 : OutputSERDES
-                                use entity work.tb_hdmi_axi_rst_tap(spy) generic map (CH => 1);
+                                use entity work.hdmi_tap(spy) generic map (CH => 1);
                             end for;
                         end for;
                         for GEN_TMDS_SERDES(2)
                             for serializer_0 : OutputSERDES
-                                use entity work.tb_hdmi_axi_rst_tap(spy) generic map (CH => 2);
+                                use entity work.hdmi_tap(spy) generic map (CH => 2);
                             end for;
                         end for;
                         for C_vic_interpreter : VIC_Interpreter
@@ -335,6 +238,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use work.HDMI_pkg.all;
+use work.hdmi_tap_pkg.all;
 use work.tb_hdmi_axi_rst_pkg.all;
 
 entity tb_hdmi_axi_rst is
@@ -384,12 +288,8 @@ architecture bench of tb_hdmi_axi_rst is
     signal r, g, b : std_logic_vector(7 downto 0);
     signal valid, ack : std_logic;
     signal reset_mem, reset_mem_ack : std_logic;
-    signal channel_n, channel_p : std_logic_vector(2 downto 0);
-    signal clk_p, clk_n, out_en, scl, sda : std_logic;
 
-    -- Pixel clock watch
-    signal pclk_edges  : natural := 0;          -- rising edges of the pixel clock so far
-    signal hdmi_lock_t : time    := 0 ns;       -- when HDMI_simple's MMCM last locked
+    signal pclk_edges : natural := 0;           -- rising edges of the pixel clock so far
 
     -- FIFO model
     type fifo_mem_t is array (0 to FIFO_DEPTH - 1) of std_logic_vector(63 downto 0);
@@ -402,21 +302,12 @@ architecture bench of tb_hdmi_axi_rst is
     signal f_overflows : natural := 0;
 
     -- AXI read channel: HDMI_AXI_Master <-> HP0 model
-    signal arid : std_logic_vector(5 downto 0);
     signal araddr : std_logic_vector(31 downto 0);
     signal arlen : std_logic_vector(7 downto 0);
-    signal arsize : std_logic_vector(2 downto 0);
-    signal arburst : std_logic_vector(1 downto 0);
-    signal arlock : std_logic;
-    signal arcache, arqos : std_logic_vector(3 downto 0);
-    signal arprot : std_logic_vector(2 downto 0);
-    signal aruser : std_logic_vector(-1 downto 0);
-    constant NO_USER : std_logic_vector(-1 downto 0) := (others => '0');
     signal arvalid, rready : std_logic;
     signal arready, rvalid, rlast : std_logic := '0';
     signal rdata : std_logic_vector(63 downto 0) := (others => '0');
     signal hp0_busy : boolean := false;
-    signal s_rdata : std_logic_vector(31 downto 0);
 
     -- Written by the sink. Frames are numbered from 1 (the first one shown).
     type int_array is array (1 to MAX_FRAMES) of integer;
@@ -448,45 +339,6 @@ architecture bench of tb_hdmi_axi_rst is
         else
             return "nothing";
         end if;
-    end function;
-
-    -- The 4 control-period characters (HDMI 1.4 5.4.2)
-    function is_ctrl(q : tmds_signal) return boolean is
-    begin
-        return q = "1101010100" or q = "0010101011" or q = "0101010100" or q = "1010101011";
-    end function;
-
-    -- (C1, C0) carried by a control character; on channel 0 that is (VSYNC, HSYNC)
-    function ctrl_bits(q : tmds_signal) return std_logic_vector is
-        variable c : std_logic_vector(1 downto 0);
-    begin
-        case q is
-            when "1101010100" => c := "00";
-            when "0010101011" => c := "01";
-            when "0101010100" => c := "10";
-            when others => c := "11";
-        end case;
-        return c;
-    end function;
-
-    -- TMDS 8b/10b video decoding (HDMI 1.4 5.4.4.2, the inverse of VideoEncoder)
-    function tmds_decode(q : tmds_signal) return std_logic_vector is
-        variable d, o : std_logic_vector(7 downto 0);
-    begin
-        if q(9) = '1' then
-            d := not q(7 downto 0);
-        else
-            d := q(7 downto 0);
-        end if;
-        o(0) := d(0);
-        for i in 1 to 7 loop
-            if q(8) = '1' then
-                o(i) := d(i) xor d(i - 1);
-            else
-                o(i) := not (d(i) xor d(i - 1));
-            end if;
-        end loop;
-        return o;
     end function;
 
     -- A time in whole ns, for messages
@@ -537,9 +389,7 @@ begin
     axi_clk <= not axi_clk after T_AXI / 2 when not done;
     pix_in  <= not pix_in after T_PIX / 2 when not done;
 
-    ---------------------------------------------------------------------------
     -- PROC's reset network, and what each policy connects
-    ---------------------------------------------------------------------------
     rst_async <= button or not proc_lock;
     C_RST_SYNC : entity work.reset_sync
         generic map (STAGES => SYNC)
@@ -554,15 +404,13 @@ begin
     hdmi_rst <= '0' when POLICY = "hdmi_free" else rst_axi;
     aresetn  <= not axi_rst;
 
-    ---------------------------------------------------------------------------
     -- The design: HDMI_simple (raster) and HDMI_AXI (DDR reader)
-    ---------------------------------------------------------------------------
     hdmi : configuration work.tb_hdmi_axi_rst_hdmi_cfg
         port map (
             clk => pix_in, rst => hdmi_rst,
-            channel_n => channel_n, channel_p => channel_p, clk_p => clk_p, clk_n => clk_n,
+            channel_n => open, channel_p => open, clk_p => open, clk_n => open,
             debug_button_1 => '0', debug_button_2 => '0',
-            cec => '0', hpd => '1', out_en => out_en, scl => scl, sda => sda,
+            cec => '0', hpd => '1', out_en => open, scl => open, sda => open,
             r => r, g => g, b => b, valid => valid, ack => ack,
             out_pixel_clk => pclk, reset_mem => reset_mem, reset_mem_ack => reset_mem_ack
         );
@@ -584,21 +432,18 @@ begin
             s00_axi_bresp => open, s00_axi_bvalid => open, s00_axi_bready => '0',
             s00_axi_araddr => (others => '0'), s00_axi_arprot => "000", s00_axi_arvalid => '0',
             s00_axi_arready => open,
-            s00_axi_rdata => s_rdata, s00_axi_rresp => open, s00_axi_rvalid => open, s00_axi_rready => '0',
+            s00_axi_rdata => open, s00_axi_rresp => open, s00_axi_rvalid => open, s00_axi_rready => '0',
             -- AXI master: reads the framebuffer through HP0
             m00_axi_aclk => axi_clk, m00_axi_aresetn => aresetn,
-            m00_axi_arid => arid, m00_axi_araddr => araddr, m00_axi_arlen => arlen,
-            m00_axi_arsize => arsize, m00_axi_arburst => arburst, m00_axi_arlock => arlock,
-            m00_axi_arcache => arcache, m00_axi_arprot => arprot, m00_axi_arqos => arqos,
-            m00_axi_aruser => aruser, m00_axi_arvalid => arvalid, m00_axi_arready => arready,
+            m00_axi_arid => open, m00_axi_araddr => araddr, m00_axi_arlen => arlen,
+            m00_axi_arsize => open, m00_axi_arburst => open, m00_axi_arlock => open,
+            m00_axi_arcache => open, m00_axi_arprot => open, m00_axi_arqos => open,
+            m00_axi_aruser => open, m00_axi_arvalid => arvalid, m00_axi_arready => arready,
             m00_axi_rid => (others => '0'), m00_axi_rdata => rdata, m00_axi_rresp => "00",
-            m00_axi_rlast => rlast, m00_axi_ruser => NO_USER, m00_axi_rvalid => rvalid,
+            m00_axi_rlast => rlast, m00_axi_ruser => (others => '0'), m00_axi_rvalid => rvalid,
             m00_axi_rready => rready
         );
 
-    ---------------------------------------------------------------------------
-    -- Pixel clock watch: its edges, and when HDMI_simple's MMCM locks
-    ---------------------------------------------------------------------------
     pclk_count : process (pclk)
     begin
         if rising_edge(pclk) then
@@ -606,19 +451,10 @@ begin
         end if;
     end process;
 
-    lock_watch : process (hdmi_locked)
-    begin
-        if rising_edge(hdmi_locked) then
-            hdmi_lock_t <= now;
-        end if;
-    end process;
-
-    ---------------------------------------------------------------------------
-    -- FIFO model. Write side on axi_clk, read side on the pixel clock; standard
-    -- mode: the word read appears on dout the cycle after rd_en. hdmi_reset_mem
-    -- empties it (asynchronous reset). The flags are exact, without the few
-    -- cycles of latency a real dual-clock FIFO adds.
-    ---------------------------------------------------------------------------
+    -- FIFO model, like fifo_generator_0 in config/ps_link.tcl. Standard mode: the
+    -- word read appears on dout the cycle after rd_en. hdmi_reset_mem empties it
+    -- (asynchronous reset). The flags are exact, without the few cycles of latency a
+    -- real dual-clock FIFO adds.
     fifo_wr : process (axi_clk, reset_mem)
     begin
         if reset_mem = '1' then
@@ -654,12 +490,10 @@ begin
     f_empty     <= '1' when rd_ptr = wr_ptr else '0';
     f_prog_full <= '1' when wr_ptr - rd_ptr >= PROG_FULL else '0';
 
-    ---------------------------------------------------------------------------
-    -- HP0 read slave: the framebuffer in DDR. One burst at a time, its first
-    -- data HP0_LATENCY cycles after the address. The 64-bit word at
-    -- BASE_ADDR + 8*w holds pixel 2w (bits 31..0) and pixel 2w+1 (bits 63..32).
-    -- Reset with the AXI side: a burst in flight is dropped.
-    ---------------------------------------------------------------------------
+    -- HP0 read slave: the framebuffer in DDR. One burst at a time, its first data
+    -- HP0_LATENCY cycles after the address. The 64-bit word at BASE_ADDR + 8*w holds
+    -- pixel 2w (bits 31..0) and pixel 2w+1 (bits 63..32). Reset with the AXI side,
+    -- like axi_smc: a burst in flight is dropped.
     arready <= '1' when not hp0_busy and aresetn = '1' else '0';
 
     hp0 : process (axi_clk)
@@ -705,12 +539,9 @@ begin
         end if;
     end process;
 
-    ---------------------------------------------------------------------------
-    -- HDMI sink: finds each video line (2 guard-band characters, then the
-    -- pixels) and each frame (a VSYNC before its first line), decodes every
-    -- pixel and compares it with the framebuffer pixel of its row and column.
-    -- It runs on the pixel clock, so it stops when that clock stops.
-    ---------------------------------------------------------------------------
+    -- HDMI sink: finds each video line (2 guard-band characters, then the pixels)
+    -- and each frame (a VSYNC before its first line), and compares every pixel with
+    -- the framebuffer pixel of its row and column.
     sink : process (pclk)
         variable in_video   : boolean := false;
         variable guard_run  : natural := 0;
@@ -793,9 +624,6 @@ begin
         end if;
     end process;
 
-    ---------------------------------------------------------------------------
-    -- Stimulus and checks
-    ---------------------------------------------------------------------------
     stim : process
         variable f0    : natural;
         variable e0    : natural;
@@ -821,10 +649,6 @@ begin
             if complete and errors.value > n_err then
                 misaligned.inc;
             end if;
-            if complete and fr_wrong(f) = 0 then
-                report "frame " & integer'image(f) & " (" & what & "): aligned, row 0 col 0 = " &
-                       pixel_name(fr_first(f)) & ", all " & integer'image(WIDTH * HEIGHT) & " pixels in place";
-            end if;
         end procedure;
 
         -- Wait (at most 'limit') until the sink starts showing frame f
@@ -836,24 +660,12 @@ begin
             check(cur_frame >= f, "frame " & integer'image(f) & " never started: no video");
         end procedure;
     begin
-        report "tb_hdmi_axi_rst: POLICY = " & POLICY & "; " & integer'image(WIDTH) & "x" &
-               integer'image(HEIGHT) & " frames of " & ns_image(FRAME_T);
-        if EXPECT_MISALIGNED then
-            report "tb_hdmi_axi_rst: negative control: failed checks are noted, and the verdict needs a" &
-                   " misaligned frame";
-        end if;
-
-        -------------------------------------------------------------------
-        -- (ii) Power-up, in the board's order: PROC's MMCM locks late; 16
-        -- clk_proc edges later rst_axi falls, releasing the DDR reader AND
-        -- the RST of HDMI_simple's MMCM, which only then can lock.
-        -------------------------------------------------------------------
+        -- 1. Power-up: 16 clk_proc edges after PROC's MMCM locks, rst_axi releases
+        -- the DDR reader and the RST of HDMI_simple's MMCM, which only then can lock.
         wait for T_PROC_LOCK;
         proc_lock <= '1';
         wait until axi_rst = '0' for 1 us;
         t_rel := now;
-        report "PROC's MMCM locked at " & ns_image(T_PROC_LOCK) & ", the DDR reader left reset at " &
-               ns_image(t_rel);
         if POLICY /= "hdmi_free" then
             check(hdmi_locked = '0' and pclk_edges = 0,
                   "power-up: when the AXI side left reset (" & ns_image(t_rel) & "), HDMI_simple's MMCM" &
@@ -861,28 +673,16 @@ begin
                   " edges), although its RST is rst_axi: not the board's order");
             wait until hdmi_locked = '1' for 2 * LOCK_T;
             check(hdmi_locked = '1', "power-up: HDMI_simple's MMCM did not lock after rst_axi fell");
-            report "power-up, board order: HDMI_simple's MMCM locked at " & ns_image(now) & ", " &
-                   ns_image(now - t_rel) & " after the AXI release; no pixel clock before";
-        else
-            report "hdmi_free: HDMI_simple's MMCM (RST = its rst = '0') locked at " & ns_image(hdmi_lock_t) &
-                   ", its pixel clock ran " & integer'image(pclk_edges) & " edges before the AXI release";
         end if;
         wait_frame(3, 4 * FRAME_T);
         check_frame(1, "first frame after power-up");
         check_frame(2, "second frame after power-up");
 
-        -------------------------------------------------------------------
-        -- (i) The reset button (CPU reset), pressed mid-frame while the
-        -- picture streams
-        -------------------------------------------------------------------
+        -- 2. The reset button, pressed in mid-frame
         wait until cur_line = HEIGHT / 2 for FRAME_T;
-        report "reset button pressed at " & ns_image(now) & ", frame " & integer'image(cur_frame) &
-               " line " & integer'image(cur_line) & ", for " & ns_image(T_BUTTON);
         button <= '1';
         wait for T_BUTTON / 2;
         check(rst = '1', "the reset button did not reset the CPU side (rst = '0')");
-        report "during the press: rst = " & std_logic'image(rst) & ", axi_rst = " &
-               std_logic'image(axi_rst) & ", HDMI_simple's reset_mem = " & std_logic'image(reset_mem);
         wait for T_BUTTON - T_BUTTON / 2;
         button <= '0';
         wait_frame(6, 4 * FRAME_T);
@@ -890,48 +690,29 @@ begin
         check_frame(4, "after the reset button");
         check_frame(5, "after the reset button");
 
-        -------------------------------------------------------------------
-        -- (iv) Loss of PROC's lock mid-frame, in the board's order: rst_axi
-        -- resets the AXI side, HDMI_simple and HDMI_simple's MMCM (RST), so
-        -- the pixel clock stops; it restarts LOCK_T after the AXI release.
-        -------------------------------------------------------------------
+        -- 3. Loss of PROC's lock in mid-frame: rst_axi resets both sides and
+        -- HDMI_simple's MMCM, so the pixel clock restarts LOCK_T after the AXI release.
         wait until cur_line = HEIGHT / 2 for FRAME_T;
         f0 := cur_frame;
-        report "PROC's MMCM loses its lock at " & ns_image(now) & ", frame " & integer'image(f0) &
-               " line " & integer'image(cur_line) & ", for " & ns_image(T_UNLOCK);
         proc_lock <= '0';
         wait for 2 * T_PIX;                 -- (the model stops the clock within one period)
         e0 := pclk_edges;
-        wait for T_UNLOCK / 2 - 2 * T_PIX;
-        report "during the loss of lock: rst = " & std_logic'image(rst) & ", axi_rst = " &
-               std_logic'image(axi_rst) & ", HDMI_simple's reset_mem = " & std_logic'image(reset_mem) &
-               ", its MMCM LOCKED = " & std_logic'image(hdmi_locked);
-        wait for T_UNLOCK - T_UNLOCK / 2;
+        wait for T_UNLOCK - 2 * T_PIX;
         proc_lock <= '1';
         wait until axi_rst = '0' for 1 us;
         if POLICY /= "hdmi_free" then
             check(pclk_edges = e0, "loss of lock: the pixel clock ran on (" & integer'image(pclk_edges - e0) &
                   " edges) while rst_axi held HDMI_simple's MMCM in reset: not the board's order");
-            report "loss of lock, board order: no pixel clock edge from the unlock until the AXI release" &
-                   " at " & ns_image(now);
         end if;
         wait_frame(f0 + 3, 5 * FRAME_T);
-        report "frame " & integer'image(f0) & " (the loss of lock happened during it): " &
-               integer'image(fr_lines(f0)) & " complete lines, not checked";
         check_frame(f0 + 1, "first frame after the loss of lock, pixel clock stopped");
         check_frame(f0 + 2, "second frame after the loss of lock, pixel clock stopped");
 
-        -------------------------------------------------------------------
-        -- (v) The same loss of lock with HDMI_simple's clock kept running
-        -- (its MMCM ignores RST, like the unisim mock): only HDMI_simple's
-        -- rst holds the raster back. The order of the old power-up case.
-        -------------------------------------------------------------------
+        -- 4. The same with HDMI_simple's MMCM ignoring RST: only HDMI_simple's rst
+        -- holds the raster back.
         hdmi_ignore_rst <= true;
         wait until cur_line = HEIGHT / 2 for FRAME_T;
         f0 := cur_frame;
-        report "PROC's MMCM loses its lock at " & ns_image(now) & ", frame " & integer'image(f0) &
-               " line " & integer'image(cur_line) & ", for " & ns_image(T_UNLOCK) &
-               "; HDMI_simple's MMCM now ignores RST";
         proc_lock <= '0';
         wait for 2 * T_PIX;
         e0 := pclk_edges;
@@ -947,11 +728,7 @@ begin
         check(pclk_edges - e0 > (T_UNLOCK / T_PIX) / 2,
               "loss of lock, clock kept running: only " & integer'image(pclk_edges - e0) &
               " pixel clock edges during it: the case is not exercised");
-        report "loss of lock, clock kept running: " & integer'image(pclk_edges - e0) &
-               " pixel clock edges until the AXI release at " & ns_image(now);
         wait_frame(f0 + 3, 5 * FRAME_T);
-        report "frame " & integer'image(f0) & " (the loss of lock happened during it): " &
-               integer'image(fr_lines(f0)) & " complete lines, not checked";
         check_frame(f0 + 1, "first frame after the loss of lock, pixel clock running");
         check_frame(f0 + 2, "second frame after the loss of lock, pixel clock running");
 

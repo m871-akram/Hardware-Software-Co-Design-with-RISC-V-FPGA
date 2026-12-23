@@ -39,9 +39,9 @@ architecture RTL of IP_PLIC is
     -- Previous value of each interrupt line, to detect its rising edge
     signal uart_q, push_q : std_logic ;
 
-    -- ID that a claim read returns: the highest-priority source that is both
-    -- pending and enabled, 0 if none. It is computed from pending/enable, not
-    -- stored, so it can never disagree with them (or with meip).
+    -- ID a claim read returns, 0 if none. Computed from pending and enable, not
+    -- stored: if it could be 0 while meip = '1', the handler would have nothing
+    -- to acknowledge and would be re-entered forever.
     signal claim_id : w32 ;
 
     signal tmp_datao_d, tmp_datao_q : w32 ;
@@ -89,7 +89,7 @@ architecture RTL of IP_PLIC is
     end function reg_to_store;
 begin
 
-    ADDR_word <= addr( 31 downto 2 ) & "00"; 
+    ADDR_word <= addr( 31 downto 2 ) & "00";
     datao <= tmp_datao_q;
 
     claim_id <= to_unsigned(ID_UART, 32)
@@ -98,8 +98,6 @@ begin
                     when ( PLIC_pending_q(ID_PUSH) and PLIC_enable_q(ID_PUSH) ) = '1' else
                 w32_zero;
 
-    -- meip = "a claim would return a source": the two can never disagree, so
-    -- the handler always finds something to acknowledge (no trap storm).
     meip <= '1' when claim_id /= 0 else '0';
 
     synchrone: process (clk)
@@ -112,7 +110,7 @@ begin
                 tmp_datao_q     <= w32_zero;
                 uart_q          <= '0';
                 push_q          <= '0';
-            else 
+            else
                 PLIC_pending_q <= PLIC_pending_d( 31 downto 1 ) & '0';
                 PLIC_enable_q  <= PLIC_enable_d( 31 downto 1 )  & '0';
                 tmp_datao_q    <= tmp_datao_d;
@@ -147,14 +145,11 @@ begin
                     tmp_datao_d <= PLIC_enable_q;
 
                 when x"0C20_0004" =>
-                    -- Registre claim / complete.
-                    -- READ = claim: return the ID and clear its pending bit.
-                    -- The CPU keeps ce = '1' for exactly one cycle per load
-                    -- (state S_lecture_Mem), so this happens once per read.
-                    -- WRITE = complete: accepted and ignored. This PLIC has
-                    -- no "in service" state to release; acknowledging here
-                    -- too would silently drop an interrupt that arrived
-                    -- while the handler was running.
+                    -- Read = claim: return the ID and clear its pending bit
+                    -- (once per load: the CPU holds ce for a single cycle).
+                    -- Write = complete: ignored. There is no "in service" state
+                    -- to release, and acknowledging here too would drop an
+                    -- interrupt that arrived during the handler.
                     if we = '0' then
                         tmp_datao_d <= claim_id;
                         if claim_id = ID_UART then
@@ -168,10 +163,9 @@ begin
             end case;
         end if;
 
-        -- Gateways: a RISING EDGE of a source line sets its pending bit, so
-        -- one press is one interrupt however long the line stays high.
-        -- Written after the claim: if a new edge arrives in the very cycle
-        -- its source is claimed, the set wins and the new event is kept.
+        -- Edge-triggered gateways: one press is one interrupt, however long the
+        -- line stays high. Placed after the claim so that an edge in the claim
+        -- cycle is kept.
         if push = '1' and push_q = '0' then
             PLIC_pending_d(ID_PUSH) <= '1';
         end if;

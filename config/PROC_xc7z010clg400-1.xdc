@@ -146,18 +146,13 @@ set_property -dict {PACKAGE_PIN G18 IOSTANDARD LVCMOS33} [get_ports sda]
 #set_property -dict { PACKAGE_PIN R19   IOSTANDARD LVCMOS33 } [get_ports { vga_vs   }]; #IO_0_34                  Sch=VGA_VS
 #
 
-## Clock-domain crossings between clk_proc (also PS_Link's AXI clock) and the
-## HDMI pixel clock. Both clocks come from MMCMs fed by sys_clk_pin, so Vivado
-## times the paths between them as if they were synchronous, with requirements
-## that mean nothing for these signals. Each crossing below is the asynchronous
-## assert of a reset synchronizer or ends in a 2-flip-flop synchronizer
-## (ASYNC_REG), so its first stage must not be timed. The FIFO between the DDR
-## reader and the pixel side (fifo_generator in PS_Link) has its own constraints.
-## After implementation, report_clock_interaction must show no other timed path
-## between the two clocks (README, "Vivado / board checklist", item "Clock crossings").
+## Crossings between clk_proc (also PS_Link's AXI clock) and the HDMI pixel clock.
+## Both come from MMCMs fed by sys_clk_pin, so Vivado would time them as synchronous
+## paths. Each one below ends in a reset or 2-flip-flop synchronizer (ASYNC_REG)
+## whose first stage must not be timed; PS_Link's FIFO has its own constraints.
+## After implementation, report_clock_interaction must show no other timed path.
 
-# rst_axi (clk_proc) -> asynchronous preset of HDMI_simple's reset synchronizer;
-# the release is synchronous to the pixel clock, 2 flip-flops later
+# rst_axi (clk_proc) -> asynchronous preset of HDMI_simple's reset synchronizer
 set_false_path -to [get_pins -hier -filter {NAME =~ *C_HDMI_simple/rst_meta_reg/PRE || NAME =~ *C_HDMI_simple/rst_sync_reg/PRE}]
 
 # reset_mem (pixel clock) -> first flip-flop of its synchronizer on the AXI clock

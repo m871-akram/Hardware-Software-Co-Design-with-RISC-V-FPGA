@@ -104,7 +104,7 @@ package HDMI_pkg is
 	constant HDMI_AVI_zero : HDMI_avi := (
 		Y	=> "00",
 		A	=> '1',
-		B	=> "00", -- no bar data (B = "11" would tell the sink to use the bars below)
+		B	=> "00", -- no bar data: the picture fills the 1280x720 frame
 		S	=> "00",
 		C	=> "00",
 		M	=> "10", -- 16/9 eme
@@ -113,7 +113,6 @@ package HDMI_pkg is
 		PR	=> "0000",
 		VIC	=> "0000100",
 
-		-- No letterbox or pillarbox bars: the picture fills the 1280x720 frame.
 		end_top_bar => to_unsigned(0, 16),
 		start_bottom_bar => to_unsigned(0, 16),
 		end_left_bar => to_unsigned(0, 16),

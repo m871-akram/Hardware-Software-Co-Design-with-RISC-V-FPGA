@@ -1,110 +1,24 @@
--- deps: vhd/hdmi/HDMI_pkg.vhd vhd/hdmi/ControlEncoder.vhd vhd/hdmi/TERC4Encoder.vhd vhd/hdmi/VideoEncoder.vhd vhd/hdmi/TMDSEncoder.vhd vhd/hdmi/VIC_Interpreter.vhd vhd/hdmi/OutputSERDES.vhd vhd/hdmi/ClockGenApprox.vhd vhd/hdmi/HDMI_PC.vhd vhd/hdmi/HDMI_PO.vhd vhd/hdmi/HDMI_Controller.vhd vhd/hdmi/HDMI_simple.vhd vhd/hdmi/HDMI_AXI_Slave.vhd vhd/hdmi/HDMI_AXI_Master.vhd vhd/hdmi/HDMI_AXI.vhd
+-- deps: vhd/hdmi/HDMI_pkg.vhd vhd/hdmi/ControlEncoder.vhd vhd/hdmi/TERC4Encoder.vhd vhd/hdmi/VideoEncoder.vhd vhd/hdmi/TMDSEncoder.vhd vhd/hdmi/VIC_Interpreter.vhd vhd/hdmi/OutputSERDES.vhd vhd/hdmi/ClockGenApprox.vhd vhd/hdmi/HDMI_PC.vhd vhd/hdmi/HDMI_PO.vhd vhd/hdmi/HDMI_Controller.vhd vhd/hdmi/HDMI_simple.vhd vhd/bench/unit/hdmi_tap.vhd vhd/hdmi/HDMI_AXI_Slave.vhd vhd/hdmi/HDMI_AXI_Master.vhd vhd/hdmi/HDMI_AXI.vhd
 -- libs: unisim=vhd/sim/unisim_mock.vhd
 --
--- tb_hdmi_align: does screen column x show framebuffer pixel x?
+-- Screen column x must show framebuffer pixel x. The real HDMI_AXI and HDMI_simple
+-- are wired as in PROC.vhd and config/ps_link.tcl. The bench models the FIFO that
+-- feeds HDMI_AXI, and an HDMI sink that decodes the TMDS characters and compares
+-- every pixel with the framebuffer. Pixel (x, y) has the colour
+-- 0x800000 + y*2048 + x: bit 23 tells it from the blue 0x0000FF that HDMI_PO sends
+-- when it has no data.
 --
--- Data path under test (all REAL code, wired as in config/ps_link.tcl + PROC.vhd):
---   FIFO model --fifo_dout--> HDMI_AXI (pixel side) --r,g,b,valid/ack--> HDMI_simple
---   (reset synchronizer, HDMI_PC, HDMI_PO, TMDS encoders).
--- The FIFO model behaves like the fifo_generator of the block design: a STANDARD
--- FIFO (not first-word-fall-through), so fifo_dout changes the cycle AFTER
--- fifo_rd_en.  Each 64-bit word holds 2 pixels, little-endian: bits 31..0 = even
--- pixel, bits 63..32 = odd pixel.
---
--- The three serializers inside HDMI_PO are replaced (by the configuration below)
--- with taps that record the 10-bit TMDS characters, and a small HDMI "sink"
--- decodes them: it finds each video period (after the 2-character video guard
--- band), TMDS-decodes every pixel and compares it with the framebuffer.
--- Framebuffer pixel (x, y) is coloured 0x800000 + y*2048 + x, so the decoded
--- colour tells exactly which pixel was shown (bit 23 set: never equal to the
--- pure blue 0x0000FF that HDMI_PO sends when valid = '0').
---
--- Checks:
---   1. every column of every line of frame 1 shows its own pixel, 1280 video
---      characters per line, 720 lines per frame;
---   2. the first lines of frame 2 also line up (exactly 1280*720 pixels were
---      consumed in frame 1, so the stream wraps at the right place);
---   3. underflow: the FIFO is starved in the middle of a line.  HDMI_AXI must drop
---      valid, show nothing it does not have, and then resume with the very next
---      pixel: no pixel lost or repeated.  HDMI_AXI must never read an empty FIFO.
---   4. HDMI reset while the FIFO holds data: in the middle of a video line the
---      HDMI reset (rst) is pulsed for ~20 pixel clocks; the AXI reset stays off.
---      reset_mem flushes the FIFO and the model restarts at framebuffer word 0,
---      so HDMI_AXI must also forget the word it had prefetched: the first video
---      character of the first frame after the restart must be pixel (0,0), and
---      that whole frame must line up again (same checks as 1 and 2).
-
-library ieee;
-use ieee.std_logic_1164.all;
-use work.HDMI_pkg.all;
-
-package tb_hdmi_align_pkg is
-    -- 10-bit characters handed to the serializers: ch0 = blue, ch1 = green, ch2 = red.
-    signal tap_ch0, tap_ch1, tap_ch2 : tmds_signal;
-end package;
-
-library ieee;
-use ieee.std_logic_1164.all;
-use work.HDMI_pkg.all;
-use work.tb_hdmi_align_pkg.all;
-
--- Same ports as OutputSERDES: records the character instead of serializing it.
-entity tb_hdmi_align_tap is
-    generic (CH : natural);
-    port (
-        D : in tmds_signal;
-        rst : in std_logic;
-        clk : in std_logic;
-        clk_div : in std_logic;
-        q : out std_logic
-    );
-end entity;
-
-architecture spy of tb_hdmi_align_tap is
-begin
-    g0 : if CH = 0 generate tap_ch0 <= D; end generate;
-    g1 : if CH = 1 generate tap_ch1 <= D; end generate;
-    g2 : if CH = 2 generate tap_ch2 <= D; end generate;
-    q <= D(0);
-end architecture;
-
--- The real HDMI_simple, with only the three serializers swapped for taps.
-configuration tb_hdmi_align_cfg of HDMI_simple is
-    for structural
-        for C_HDMI_Controller : HDMI_Controller
-            use entity work.HDMI_Controller(simple);
-            for simple
-                for po : HDMI_PO
-                    use entity work.HDMI_PO(po);
-                    for po
-                        for GEN_TMDS_SERDES(0)
-                            for serializer_0 : OutputSERDES
-                                use entity work.tb_hdmi_align_tap(spy) generic map (CH => 0);
-                            end for;
-                        end for;
-                        for GEN_TMDS_SERDES(1)
-                            for serializer_0 : OutputSERDES
-                                use entity work.tb_hdmi_align_tap(spy) generic map (CH => 1);
-                            end for;
-                        end for;
-                        for GEN_TMDS_SERDES(2)
-                            for serializer_0 : OutputSERDES
-                                use entity work.tb_hdmi_align_tap(spy) generic map (CH => 2);
-                            end for;
-                        end for;
-                    end for;
-                end for;
-            end for;
-        end for;
-    end for;
-end configuration;
+--   1. frame 1: every pixel in its place;
+--   2. the start of frame 2: the stream wraps at the right pixel;
+--   3. FIFO starved in mid-line: no pixel lost or repeated, no read while empty;
+--   4. HDMI reset in mid-line while the FIFO holds data: HDMI_AXI must also drop
+--      the word it prefetched, or the next frame starts with it.
 
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-use std.textio.all;
 use work.HDMI_pkg.all;
-use work.tb_hdmi_align_pkg.all;
+use work.hdmi_tap_pkg.all;
 
 entity tb_hdmi_align is
 end entity;
@@ -134,17 +48,10 @@ architecture bench of tb_hdmi_align is
     signal f_count : natural := 0;           -- words in the FIFO model
     signal hdmi_reset : boolean := false;    -- the checker asks for an HDMI reset (check 4)
 
-    signal channel_n, channel_p : std_logic_vector(2 downto 0);
-    signal clk_p, clk_n, out_en, scl, sda : std_logic;
-
     signal done : boolean := false;
     signal errors : natural := 0;             -- written by the checker only
     signal fifo_bad_reads : natural := 0;     -- reads of an empty FIFO by HDMI_AXI
     signal fifo_flushes : natural := 0;       -- resets that threw away FIFO data
-
-    -- AXI tie-offs
-    signal s_rdata : std_logic_vector(31 downto 0);
-    signal m_araddr : std_logic_vector(31 downto 0);
 
     -- colour of framebuffer pixel number p (p = y*WIDTH + x)
     function pixel_colour(p : natural) return std_logic_vector is
@@ -159,50 +66,6 @@ architecture bench of tb_hdmi_align is
     function fifo_word(w : natural) return std_logic_vector is
     begin
         return x"00" & pixel_colour(2 * w + 1) & x"00" & pixel_colour(2 * w);
-    end function;
-
-    -- the 4 control-period characters (HDMI 1.4 §5.4.2)
-    function is_ctrl(q : tmds_signal) return boolean is
-    begin
-        return q = "1101010100" or q = "0010101011" or q = "0101010100" or q = "1010101011";
-    end function;
-
-    -- (C1, C0) carried by a control character; on channel 0 that is (VSYNC, HSYNC)
-    function ctrl_bits(q : tmds_signal) return std_logic_vector is
-        variable c : std_logic_vector(1 downto 0);
-    begin
-        case q is
-            when "1101010100" => c := "00";
-            when "0010101011" => c := "01";
-            when "0101010100" => c := "10";
-            when others => c := "11";
-        end case;
-        return c;
-    end function;
-
-    -- TMDS 8b/10b video decoding (HDMI 1.4 §5.4.4.2, the inverse of VideoEncoder)
-    function tmds_decode(q : tmds_signal) return std_logic_vector is
-        variable d, o : std_logic_vector(7 downto 0);
-    begin
-        if q(9) = '1' then
-            d := not q(7 downto 0);
-        else
-            d := q(7 downto 0);
-        end if;
-        o(0) := d(0);
-        for i in 1 to 7 loop
-            if q(8) = '1' then
-                o(i) := d(i) xor d(i - 1);
-            else
-                o(i) := not (d(i) xor d(i - 1));
-            end if;
-        end loop;
-        return o;
-    end function;
-
-    function hex24(v : std_logic_vector(23 downto 0)) return string is
-    begin
-        return to_hstring(v);
     end function;
 
     -- prefix of the messages of check 4 (frames are counted again from 1)
@@ -224,8 +87,7 @@ begin
         axi_resetn <= '1';
         wait for 207 ns;                      -- release at an arbitrary phase
         rst <= '0';
-        -- check 4: HDMI reset in the middle of a frame, when the checker asks
-        -- for it; the AXI reset (axi_resetn) is not touched
+        -- check 4; the AXI reset stays off
         wait until hdmi_reset;
         rst <= '1';
         wait for 20 * T_PIX + 5 ns;           -- ~20 pixel clocks, released between two edges
@@ -233,21 +95,16 @@ begin
         wait;
     end process;
 
-    dut : configuration work.tb_hdmi_align_cfg
+    dut : configuration work.hdmi_tap_cfg
         port map (
             clk => clk,
             rst => rst,
-            channel_n => channel_n,
-            channel_p => channel_p,
-            clk_p => clk_p,
-            clk_n => clk_n,
+            channel_n => open, channel_p => open, clk_p => open, clk_n => open,
             debug_button_1 => '0',
             debug_button_2 => '0',
             cec => '0',
             hpd => '1',
-            out_en => out_en,
-            scl => scl,
-            sda => sda,
+            out_en => open, scl => open, sda => open,
             r => r,
             g => g,
             b => b,
@@ -294,14 +151,14 @@ begin
             s00_axi_arprot => (others => '0'),
             s00_axi_arvalid => '0',
             s00_axi_arready => open,
-            s00_axi_rdata => s_rdata,
+            s00_axi_rdata => open,
             s00_axi_rresp => open,
             s00_axi_rvalid => open,
             s00_axi_rready => '0',
             m00_axi_aclk => clk,
             m00_axi_aresetn => axi_resetn,
             m00_axi_arid => open,
-            m00_axi_araddr => m_araddr,
+            m00_axi_araddr => open,
             m00_axi_arlen => open,
             m00_axi_arsize => open,
             m00_axi_arburst => open,
@@ -380,9 +237,7 @@ begin
         end if;
     end process;
 
-    -- HDMI sink model + checker
     sink : process (pclk)
-        variable l : line;
         variable in_video : boolean := false;
         variable guard_run : natural := 0;
         variable vsync_seen : boolean := false;
@@ -392,7 +247,6 @@ begin
         variable rgb : std_logic_vector(23 downto 0);
         variable got, want : natural;
         variable err : natural := 0;
-        variable checked : natural := 0;
         -- 0 = alignment, 1 = starving, 2 = after starving, 3 = waiting for the
         -- middle of a line to reset the HDMI, 4 = alignment after the reset
         variable phase : natural := 0;
@@ -405,8 +259,7 @@ begin
         begin
             err := err + 1;
             if err <= MAX_ERRORS_SHOWN then
-                write(l, string'("ERROR: ") & msg);
-                writeline(output, l);
+                report "ERROR: " & msg;
             end if;
         end procedure;
     begin
@@ -447,14 +300,8 @@ begin
                     if frame = 2 and vline = 1 and phase = 0 then
                         phase := 1;                      -- start starving the FIFO
                         starve <= true;
-                        write(l, string'("alignment checked on ") & integer'image(checked) &
-                              string'(" pixels; now starving the FIFO"));
-                        writeline(output, l);
                     end if;
                     if frame = 2 and vline = 1 and phase = 4 then
-                        write(l, string'("after the HDMI reset: alignment checked on ") & integer'image(checked) &
-                              string'(" pixels"));
-                        writeline(output, l);
                         errors <= err;
                         done <= true;
                     end if;
@@ -464,11 +311,6 @@ begin
                 rgb := tmds_decode(tap_ch2) & tmds_decode(tap_ch1) & tmds_decode(tap_ch0);
                 if phase = 0 or phase = 4 then
                     want := vline * WIDTH + col;
-                    if phase = 4 and checked = 0 then
-                        write(l, string'("after the HDMI reset: the first video character is 0x") & hex24(rgb) &
-                              string'(" (pixel (0,0) is 0x") & hex24(pixel_colour(0)) & string'(")"));
-                        writeline(output, l);
-                    end if;
                     if rgb /= pixel_colour(want) and err >= MAX_ERRORS_SHOWN then
                         err := err + 1;                  -- (do not build messages nobody reads)
                     elsif rgb /= pixel_colour(want) then
@@ -480,12 +322,11 @@ begin
                                  "), expected (x=" & integer'image(col) & ", y=" & integer'image(vline) & ")");
                         else
                             fail(phase_tag(phase) & "frame " & integer'image(frame) & " line " & integer'image(vline) &
-                                 " column " & integer'image(col) & " shows colour 0x" & hex24(rgb) &
+                                 " column " & integer'image(col) & " shows colour 0x" & to_hstring(rgb) &
                                  ", not a framebuffer pixel; expected (x=" & integer'image(col) &
                                  ", y=" & integer'image(vline) & ")");
                         end if;
                     end if;
-                    checked := checked + 1;
                     last_p := want;
                 else
                     -- underflow phase: blue = "no data yet"; real pixels must follow each other
@@ -501,7 +342,7 @@ begin
                         end if;
                         last_p := got;
                     else
-                        fail("after the FIFO ran dry: unexpected colour 0x" & hex24(rgb));
+                        fail("after the FIFO ran dry: unexpected colour 0x" & to_hstring(rgb));
                     end if;
                 end if;
                 col := col + 1;
@@ -517,9 +358,6 @@ begin
             end if;
 
             if phase = 2 and lines_after = 4 then
-                write(l, string'("underflow phase: ") & integer'image(blue_chars) &
-                      string'(" blue characters while the FIFO was empty"));
-                writeline(output, l);
                 if blue_chars = 0 then
                     fail("the FIFO never ran dry: the underflow test did not test anything");
                 end if;
@@ -529,10 +367,6 @@ begin
             -- check 4: reset the HDMI in the middle of the next video line, while
             -- the FIFO holds data and HDMI_AXI holds a prefetched word (valid)
             if phase = 3 and in_video and col = WIDTH / 2 then
-                write(l, string'("now resetting the HDMI in the middle of a line (FIFO: ") &
-                      integer'image(f_count) & string'(" words, valid = ") & std_logic'image(valid) &
-                      string'(")"));
-                writeline(output, l);
                 if f_count = 0 or valid /= '1' then
                     fail("no data in the FIFO or in HDMI_AXI at the HDMI reset: check 4 would not test anything");
                 end if;
@@ -544,13 +378,11 @@ begin
                 vsync_seen := false;
                 frame := 0;
                 vline := -1;
-                checked := 0;
             end if;
         end if;
     end process;
 
     finish : process
-        variable l : line;
     begin
         wait until done for 60 ms;
         if not done then
@@ -564,8 +396,7 @@ begin
             severity failure;
         assert errors = 0
             report "tb_hdmi_align: " & integer'image(errors) & " error(s)" severity failure;
-        write(l, string'("tb_hdmi_align: PASS"));
-        writeline(output, l);
+        report "tb_hdmi_align: PASS";
         std.env.finish;
     end process;
 end architecture;

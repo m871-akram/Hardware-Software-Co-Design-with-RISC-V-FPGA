@@ -1,34 +1,16 @@
 -- deps: vhd/hdmi/HDMI_pkg.vhd vhd/hdmi/ControlEncoder.vhd vhd/hdmi/TERC4Encoder.vhd vhd/hdmi/VideoEncoder.vhd vhd/hdmi/TMDSEncoder.vhd vhd/hdmi/VIC_Interpreter.vhd vhd/hdmi/OutputSERDES.vhd vhd/hdmi/ClockGenApprox.vhd vhd/hdmi/HDMI_PC.vhd vhd/hdmi/HDMI_PO.vhd vhd/hdmi/HDMI_Controller.vhd vhd/hdmi/HDMI_simple.vhd
 -- libs: unisim=vhd/sim/unisim_mock.vhd
 --
--- tb_hdmi_reset: does HDMI_simple come out of reset cleanly, whenever the
--- (asynchronous) reset is released?
+-- Does HDMI_simple come out of reset cleanly, whenever its asynchronous reset is
+-- released? One net resets HDMI_PC, HDMI_PO, the TMDS encoders and the OSERDESE2:
+-- it must fall on a pixel_clk edge, so that they all leave reset together (UG471:
+-- OSERDESE2 RST is released synchronously to CLKDIV). The bench watches a copy of
+-- that net, reset_mem.
 --
--- Inside HDMI_simple, one reset net drives HDMI_PC, HDMI_PO, the TMDS encoders and
--- the OSERDESE2 serializers.  It must be asserted asynchronously (even without a
--- clock) but released synchronously to pixel_clk, so that every flip-flop leaves
--- reset on the same clock edge (UG471: OSERDESE2 RST must be released
--- synchronously to CLKDIV).  HDMI_simple's reset_mem output is a copy of that
--- net, so the bench watches it.
---
--- Why a model is needed: RTL simulation has no wire delays, so an asynchronous
--- release is seen by every flip-flop on the same edge and the base design looks
--- fine.  In silicon, a release that lands inside the setup window of a clock edge
--- can be seen by HDMI_PC on that edge and by HDMI_PO one edge later.  Then
--- HDMI_PC's first countdown load is lost, HDMI_PO's countdown runs 0, -1, -2, ...
--- and no video appears for 2^32 cycles (about 58 s).  The configuration below puts
--- a small wrapper around the REAL HDMI_PO that reproduces exactly that: if its
--- reset is released less than T_SETUP before a pixel_clk edge, HDMI_PO sees the
--- release one edge late.  A reset released by a synchronizer flip-flop changes
--- right after an edge, so it never falls into that window.
---
--- For several release times spread over the clock period (two of them inside the
--- setup window), the bench checks:
---   1. assertion is immediate: reset_mem rises with rst, no clock edge needed;
---   2. release is synchronous: reset_mem falls exactly on a rising pixel_clk edge,
---      at least 2 edges after rst was released;
---   3. video lines (1280 consecutive pixel requests, ack = '1') appear within one
---      frame of the release, and the next line follows one line period later.
+-- RTL simulation has no wire delays, so it hides the failure. In silicon, a release
+-- inside the setup window of an edge can reach HDMI_PC on that edge and HDMI_PO on
+-- the next one: HDMI_PC's first countdown load is lost and no video comes for 2^32
+-- cycles (58 s). tb_hdmi_reset_po adds that skew to the real HDMI_PO.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -102,7 +84,6 @@ end configuration;
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-use std.textio.all;
 use work.HDMI_pkg.all;
 
 entity tb_hdmi_reset is
@@ -123,8 +104,6 @@ architecture bench of tb_hdmi_reset is
     signal rst : std_logic := '1';
     signal pclk : std_logic;
     signal ack, reset_mem : std_logic;
-    signal channel_n, channel_p : std_logic_vector(2 downto 0);
-    signal clk_p, clk_n, out_en, scl, sda : std_logic;
 
     signal edges : natural := 0;              -- rising pixel_clk edges so far
     signal last_edge : time := 0 ns;          -- time of the last rising edge
@@ -139,17 +118,12 @@ begin
         port map (
             clk => clk,
             rst => rst,
-            channel_n => channel_n,
-            channel_p => channel_p,
-            clk_p => clk_p,
-            clk_n => clk_n,
+            channel_n => open, channel_p => open, clk_p => open, clk_n => open,
             debug_button_1 => '0',
             debug_button_2 => '0',
             cec => '0',
             hpd => '1',
-            out_en => out_en,
-            scl => scl,
-            sda => sda,
+            out_en => open, scl => open, sda => open,
             r => x"40",
             g => x"80",
             b => x"C0",
@@ -181,7 +155,6 @@ begin
     end process;
 
     stim : process
-        variable l : line;
         variable errors : natural := 0;
         variable e0, lines0 : natural;
         variable t_rel : time;
@@ -190,8 +163,7 @@ begin
         procedure fail(msg : string) is
         begin
             errors := errors + 1;
-            write(l, string'("ERROR: ") & msg);
-            writeline(output, l);
+            report "ERROR: " & msg;
         end procedure;
     begin
         wait for 250 ns;                       -- MMCM mock locks at 100 ns
@@ -236,10 +208,6 @@ begin
                      " after an edge): no video line within one frame of the reset release");
             else
                 first_line_edge := last_line_edge;
-                write(l, string'("trial ") & integer'image(t) & ": release " & time'image(RELEASE_AFTER_EDGE(t)) &
-                      " after an edge -> first video line complete " & integer'image(edges - e0) &
-                      " cycles later");
-                writeline(output, l);
                 wait until lines_seen = lines0 + 2 for 2 * H_TOTAL * T_PIX;
                 if lines_seen /= lines0 + 2 then
                     fail("trial " & integer'image(t) & ": the second video line did not follow");
@@ -255,8 +223,7 @@ begin
                  integer'image(H_ACTIVE) & " long");
         end if;
         assert errors = 0 report "tb_hdmi_reset: " & integer'image(errors) & " error(s)" severity failure;
-        write(l, string'("tb_hdmi_reset: PASS"));
-        writeline(output, l);
+        report "tb_hdmi_reset: PASS";
         std.env.finish;
     end process;
 end architecture;

@@ -1,32 +1,18 @@
--- =============================================================================
--- reset_sync: reset synchronizer, "asynchronous assertion, synchronous
--- de-assertion".
---
--- rst_in (the reset button, or the MMCM not locked yet) is asynchronous to
--- clk. Every flip-flop of the chain is preset by rst_in directly, so the reset
--- takes effect at once, even if clk is not running. When rst_in goes away, a
--- '0' enters the chain at each rising edge, so rst_out falls exactly STAGES
--- edges later, ON a clock edge: every flip-flop of the design leaves reset in
--- the same cycle, with a full period of setup time. Released asynchronously,
--- some flip-flops could see the release in one cycle and others in the next,
--- and a state machine could start in an illegal state.
---
--- The first two flip-flops are the synchronizer proper (the first one can go
--- metastable when rst_in is released close to an edge). The others hold the
--- reset longer: AMD asks for at least 16 cycles of aclk on AXI IP such as the
--- SmartConnect (PG247, "Resets"), hence the default.
--- =============================================================================
+-- Reset synchronizer: rst_out is set at once by rst_in, even with no clock, and
+-- released on a clk edge, STAGES edges after rst_in falls, so that every
+-- flip-flop of the design leaves reset in the same cycle. 16 stages because AMD
+-- asks for at least 16 aclk cycles of reset on AXI IP (PG247, "Resets").
 library ieee;
 use ieee.std_logic_1164.all;
 
 entity reset_sync is
     generic (
-        STAGES : positive := 16     -- clk edges from rst_in release to rst_out release (>= 2)
+        STAGES : positive := 16     -- at least 2
     );
     port (
         clk     : in  std_logic ;
         rst_in  : in  std_logic ;   -- asynchronous, active high
-        rst_out : out std_logic     -- active high: set at once, released on a clk edge
+        rst_out : out std_logic     -- active high
     );
 end entity;
 

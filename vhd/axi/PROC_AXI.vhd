@@ -1,72 +1,26 @@
--- =============================================================================
--- PROC_AXI.vhd -- CPU store path to the DDR framebuffer (AXI4 write master)
---
--- Every CPU store to the DDR range (we = '1' for one cycle, with addr and din)
--- becomes exactly ONE AXI4 write on m_axi: one beat (AWLEN = 0), 4 bytes
--- (AWSIZE = "010"), INCR, WLAST = '1', WSTRB = "1111", at address
+-- CPU store path to the DDR framebuffer: every store taken (we = '1' while
+-- busy = '0') becomes one AXI4 write of one 32-bit beat, at
 -- C_M_AXI_TARGET_SLAVE_BASE_ADDR + addr (word aligned).
 --
---      we/addr/din --> input reg --> store FIFO (16) --> output stage --> AW
---                                        |                    |-------> W
---      busy <-- FIFO full ---------------+                     B --> counted
+-- A store goes through an input register (we ends a long combinational path in
+-- the CPU, so here it only drives single LUTs) and a 16-entry FIFO. busy counts
+-- both, so a store taken while busy = '0' always has a free entry.
 --
---   * A store is taken at every rising edge where we = '1' and busy = '0',
---     so the CPU does not wait while there is room. It is first held one
---     cycle in an input register, then enters the store FIFO (16 entries of
---     address and data). The input register is there for timing: the CPU's
---     we comes from a long combinational path (CPU FSM, mem_busy, bus
---     decode), and here it only drives single LUTs, not the FIFO counters.
---   * busy = '1' when the FIFO holds 16 stores, counting the one in the
---     input register (and during reset). busy is a register, computed at
---     each edge from the next fill level and from the store taken at that
---     edge. So busy = '0' means at most 15 stores in FIFO + input register:
---     a store taken at the next rising edge always has a free entry, even if
---     nothing leaves the FIFO meanwhile, and can never be dropped. The CPU
---     must hold its store while busy = '1' (CPU_PC, state S_ecriture_Mem,
---     input mem_busy).
---   * Output stage: one write at a time. AWVALID and WVALID rise together and
---     each one stays high, with AWADDR / WDATA unchanged, until its own READY
---     (AXI rule, IHI0022 A3.2.1). AW and W may complete in either order; the
---     next write is loaded once both are done (possibly in the same cycle as
---     the last handshake, so back-to-back writes are possible).
---   * B channel: BREADY is always '1'. Writes in flight (issued, response not
---     received yet) are counted and limited to MAX_OUTSTANDING = 8, so the
---     counter cannot overflow. 8 responses in flight keep the peak CPU store
---     rate (one sw every 5 cycles) going even with a 40-cycle write latency;
---     the interconnect (SmartConnect -> HP2) also throttles with AWREADY.
---   * A BRESP other than OKAY sets the sticky flag bresp_error (internal
---     signal, no port: look at it in the waveform; simulation also reports
---     it). Only the AXI reset clears it.
---   * The read channel is not used: ARVALID = RREADY = '0', constant outputs.
+-- rst and m_axi_aresetn both come from PROC's rst_axi (power-up, clock loss),
+-- not from the button: stores already in the FIFO survive a CPU reset.
 --
--- Reset: rst (active high) and m_axi_aresetn (active low) both reset the
--- whole module. In PROC both come from rst_axi (power-up / clock loss only):
--- the reset BUTTON resets the CPU but NOT this module, so stores already in
--- the FIFO still complete normally after a CPU reset.
+-- Limitation: the store size does not reach this module, so WSTRB is always
+-- "1111" and sb/sh to the framebuffer overwrite the whole word.
 --
--- Clock: everything runs on m_axi_aclk. clk is kept for the block design and
--- must be the same clock (both are tied to axi_clk = clk_proc in ps_link.tcl).
---
--- Limitation: the store size is not passed to this module, so WSTRB is always
--- "1111": sb/sh to the framebuffer overwrite the whole 32-bit word.
---
--- This file is a module reference of the PS_Link block design (ps_link.tcl):
--- Vivado infers the m_axi interface from the port names, so the existing
--- ports and generics must keep their names. It is read as plain VHDL (not
--- VHDL-2008) by config/open_ps_link_bd.tcl, so it must stay VHDL-93.
--- =============================================================================
+-- Module reference of the PS_Link block design (config/ps_link.tcl): Vivado
+-- infers m_axi from the port names, so ports and generics keep their names, and
+-- config/open_ps_link_bd.tcl reads the file as plain VHDL, not VHDL-2008.
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity PROC_AXI is
 	generic (
-		-- Users to add parameters here
-
-		-- User parameters ends
-		-- Do not modify the parameters beyond this line
-
-
 		-- Parameters of Axi Master Bus Interface M_AXI
 		C_M_AXI_TARGET_SLAVE_BASE_ADDR	: std_logic_vector	:= x"10000000";
 		C_M_AXI_BURST_LEN	: integer	:= 1;   -- unused: every write is one beat
@@ -80,8 +34,7 @@ entity PROC_AXI is
 		C_M_AXI_BUSER_WIDTH	: integer	:= 0
 	);
 	port (
-		-- Users to add ports here
-		clk : in std_logic;   -- same clock as m_axi_aclk (unused, see header)
+		clk : in std_logic;   -- unused (block design pin): same clock as m_axi_aclk
 		rst : in std_logic;   -- active high
 
 		-- CPU store: taken at the rising edge if we = '1' and busy = '0'
@@ -90,10 +43,6 @@ entity PROC_AXI is
 		din : in std_logic_vector(C_M_AXI_DATA_WIDTH -1 downto 0);
 		-- '1': the store FIFO is full (or in reset), hold the store
 		busy : out std_logic;
-
-		-- User ports ends
-		-- Do not modify the ports beyond this line
-
 
 		-- Ports of Axi Master Bus Interface M_AXI
 		m_axi_aclk	: in std_logic;
@@ -170,7 +119,7 @@ architecture rtl of PROC_AXI is
 	end function resp_name;
 
 	constant FIFO_DEPTH      : natural := 16;  -- store FIFO entries
-	constant MAX_OUTSTANDING : natural := 8;   -- writes waiting for their B
+	constant MAX_OUTSTANDING : natural := 8;   -- one sw every 5 cycles at 40 cycles of latency
 
 	constant ADDR_LSB  : natural := log2(C_M_AXI_DATA_WIDTH / 8);   -- 2
 	constant AXI_SIZE  : std_logic_vector(2 downto 0) :=
@@ -205,7 +154,7 @@ architecture rtl of PROC_AXI is
 
 	-- B channel
 	signal outstanding : natural range 0 to MAX_OUTSTANDING := 0;
-	signal bresp_error : std_logic := '0';  -- sticky: a write got SLVERR/DECERR/EXOKAY
+	signal bresp_error : std_logic := '0';  -- sticky, no port: a write got SLVERR/DECERR/EXOKAY
 
 	signal reset_i    : std_logic;
 	signal accept     : std_logic;   -- a CPU store is taken at this edge
@@ -229,8 +178,6 @@ begin
 
 	b_hs <= m_axi_bvalid;   -- BREADY is always '1'
 
-	-- input register and FIFO storage (no reset needed: in_valid and the
-	-- FIFO pointers say what is valid)
 	storage : process (m_axi_aclk)
 	begin
 		if rising_edge(m_axi_aclk) then
@@ -283,9 +230,8 @@ begin
 					full_q <= '0';
 				end if;
 
-				-- Output stage: load the next write, or drop each VALID after
-				-- its own handshake. AWADDR/WDATA only change on a load, which
-				-- needs both channels free: they are stable while VALID waits.
+				-- IHI0022 A3.2.1: a VALID and its payload hold until READY. AWADDR and
+				-- WDATA change only on a load, which needs both channels free.
 				if pop = '1' then
 					a := resize(unsigned(C_M_AXI_TARGET_SLAVE_BASE_ADDR), C_M_AXI_ADDR_WIDTH)
 					     + unsigned(fifo_addr(rd_ptr));
@@ -303,7 +249,6 @@ begin
 					end if;
 				end if;
 
-				-- Writes in flight: +1 per write issued, -1 per response
 				if pop = '1' and b_hs = '0' then
 					outstanding <= outstanding + 1;
 				elsif pop = '0' and b_hs = '1' and outstanding /= 0 then
@@ -355,7 +300,6 @@ begin
 	m_axi_arvalid <= '0';
 	m_axi_rready  <= '0';
 
-	-- Simulation-only checks (ignored by synthesis)
 	-- synthesis translate_off
 	sim_checks : process (m_axi_aclk)
 		-- Reference model of the sticky flag: true from the first non-OKAY
@@ -366,8 +310,7 @@ begin
 			if reset_i = '1' then
 				seen_err := false;
 			else
-				-- bresp_error must follow the model one cycle later (it is a
-				-- register), and must never be cleared outside reset
+				-- one cycle late: bresp_error is a register
 				assert seen_err = (bresp_error = '1')
 					report "PROC_AXI: bresp_error does not match the write responses seen so far"
 					severity error;

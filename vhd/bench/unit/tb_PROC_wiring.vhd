@@ -1,116 +1,39 @@
 -- deps: vhd/PKG.vhd vhd/CPU_PO.vhd vhd/CPU_CSR.vhd vhd/CPU_CND.vhd vhd/CPU_PC.vhd vhd/CPU.vhd vhd/RAM32.vhd vhd/IP_LED.vhd vhd/IP_PIN.vhd vhd/IP_PLIC.vhd vhd/IP_CLINT.vhd vhd/PROC_bus.vhd vhd/sync_debounce.vhd vhd/reset_sync.vhd vhd/hdmi/HDMI_pkg.vhd vhd/hdmi/ControlEncoder.vhd vhd/hdmi/TERC4Encoder.vhd vhd/hdmi/TMDSEncoder.vhd vhd/hdmi/VideoEncoder.vhd vhd/hdmi/VIC_Interpreter.vhd vhd/hdmi/OutputSERDES.vhd vhd/hdmi/ClockGenApprox.vhd vhd/hdmi/HDMI_PC.vhd vhd/hdmi/HDMI_PO.vhd vhd/hdmi/HDMI_Controller.vhd vhd/hdmi/HDMI_simple.vhd vhd/PROC.vhd
 -- libs: unisim=vhd/sim/unisim_mock.vhd xpm=vhd/sim/xpm_mock.vhd
--- =============================================================================
--- tb_PROC_wiring: self-checking bench for the clock, reset and board-input
--- wiring of vhd/PROC.vhd. No other test covers it: tb_autotest instantiates
--- the CPU and the peripherals directly, not PROC, and the unit benches test
--- reset_sync, sync_debounce and the PLIC on their own, not how PROC connects
--- them.
 --
--- What it pins (see PROC.vhd):
---   clk_proc = the MMCM's CLKOUT0 through BUFG_proc (100 MHz on the board).
---             It clocks the CPU, the bus, IP_PIN, IP_LED, the PLIC, the CLINT
---             and PS_Link's AXI side (axi_clk), and the reset and input
---             synchronizers and pppp. HDMI_simple takes the board clock
---             (125 MHz) for its own MMCM.
---   rst     = reset button OR MMCM not locked. Asserted at once, released on a
---             clk_proc rising edge, 16 edges later (C_RST_SYNC). It drives the
---             CPU, the bus, IP_PIN, IP_LED, the PLIC, the CLINT and the button
---             debounce (C_PUSH_SYNC).
---   rst_axi = MMCM not locked ONLY, never the button, released the same way
---             (C_RST_AXI_SYNC). It drives PS_Link's axi_rst and HDMI_simple's
---             rst: the DDR reader and the raster always restart together.
---   push    -> 2 flip-flops + debounce (C_PUSH_SYNC) -> IP_PIN and pppp (the
---             PLIC's button interrupt line, one pulse per press);
---   switch  -> 2 flip-flops (C_SWITCH_SYNC) -> IP_PIN and IP_LED.
+-- Clock, reset and board-input wiring of PROC.vhd, which no other test sees:
+-- tb_autotest instantiates the CPU and the peripherals without PROC.
 --
--- Two clocks, as on the board. The MMCM model below makes its own clk_proc
--- (period 10 ns, rising edges at 5.5, 15.5, 25.5... ns) and the bench drives
--- the board clock at 8 ns (125 MHz, edges on whole ns): no board-clock edge
--- ever falls on a clk_proc edge. So a reset synchronizer, an input
--- synchronizer or the pppp edge detector clocked by the board clock instead of
--- clk_proc changes its output between two clk_proc edges, which the monitor
--- reports (checks (a), (b), (c), (f)), and a spied block (see below) whose clk
--- or rst is not the right one is caught by the comparisons of (h).
+-- tb_PROC_wiring_cfg rebinds PROC's components to entities of this file: a clock
+-- model for the MMCM, whose lock the bench drives; a stand-in for PS_Link that holds
+-- ddr_busy at '1'; and "spies" that wrap the real CPU, bus and IPs and copy clk, rst
+-- and a few ports into tb_PROC_wiring_pkg. External names (<<signal ...>>) would
+-- be simpler, but GHDL 6.0 stops on them with "NULL access dereferenced".
+-- The reset and input synchronizers are direct entity instantiations, which a
+-- configuration cannot rebind: they are judged by what they drive. The program RAM
+-- is empty and cut to 4 KiB: 32 KiB needs --max-stack-alloc=512, which
+-- run_unit_tests.sh does not pass.
 --
--- How it sees inside PROC. Not with VHDL-2008 external names
--- (<<signal .tb.dut.rst : std_logic>>): GHDL 6.0 compiles them, but the
--- simulation stops at once with "NULL access dereferenced". Instead, the
--- configuration tb_PROC_wiring_cfg below binds some of PROC's components to
--- entities of this file:
---   - MMCME2_BASE_inst -> the clock model above, whose LOCKED output is driven
---     by the bench (lock_ctl), so the bench decides when the MMCM locks;
---   - C_PROC, C_bus, C_LED, C_SWITCH, C_PLIC, C_CLINT, C_HDMI_simple ->
---     "spies": the REAL CPU, PROC_bus, IP_LED, IP_PIN, IP_PLIC, IP_CLINT and
---     HDMI_simple, plus a copy of their clk and rst (and of a few other input
---     ports) into the signals of tb_PROC_wiring_pkg;
---   - C_PS_Link_inst -> a stand-in that drives PS_Link's HDMI outputs like
---     vhd/sim/PS_Link_sim.vhd (which would overwrite sim/vram_writes.txt),
---     holds ddr_busy at '1' (PROC_AXI's store FIFO always full), and copies
---     axi_clk, axi_rst and hdmi_reset_mem. Its explicit port map lists only
---     the ports used here: any port added to PS_Link later is left open;
---   - C_RAM_PROG -> the real RAM32, but 4 KiB instead of 32 KiB, and empty
---     (FILE_PROG "none": the CPU just loops through its error state). The
---     32 KiB RAM needs "--max-stack-alloc=512" at run time (see
---     scripts/run_sim.sh), which scripts/run_unit_tests.sh does not pass.
--- Everything else is PROC's own code. C_RST_SYNC, C_RST_AXI_SYNC, C_PUSH_SYNC
--- and C_SWITCH_SYNC are direct entity instantiations, which a configuration
--- cannot rebind: they are judged by what they drive. Each copy lags its port
--- by a delta cycle or so, in zero time.
+-- clk_proc rises at 5.5, 15.5... ns and the board clock on whole ns, so logic on the
+-- wrong clock changes between two clk_proc edges, where the monitor catches it.
 --
--- Checks (the first failure stops the bench: "severity error"):
---  (a) power-up: rst is '1' from time 0, before any clock edge, stays '1'
---      until the MMCM locks, and falls ON the 16th clk_proc rising edge after
---      the lock;
---  (b) reset button, pressed between two edges (a 44 ns press, then a 2 ns
---      one that contains no clock edge at all): rst rises at once, in the same
---      instant, and falls on the 16th clk_proc edge after the button release;
---  (c) axi_rst, at PS_Link's port, falls ON the 16th clk_proc edge after the
---      lock and never rises while the MMCM is locked: the button never resets
---      the AXI side. A loss of lock asserts it at once; after re-locking it is
---      released 16 edges later, although the button is still held;
---  (d) HDMI_simple's rst input and hdmi_reset_mem are '1' whenever axi_rst
---      is: the raster cannot start before the DDR reader. reset_mem falls
---      after axi_rst at power-up, and neither rises on a button press;
---  (e) a 12-cycle glitch (debounce: 16 cycles) and a 3 ns glitch on a button
---      give no interrupt; a bouncing press gives exactly one pppp pulse, one
---      clk_proc cycle long (counted as the PLIC samples it, at the clk_proc
---      edges); a bouncing release gives none;
---  (f) the inputs of IP_PIN (pin), IP_LED (switch) and the PLIC (push) only
---      ever change on a clk_proc rising edge: the bench changes push and
---      switch 3 ns after an edge, so a raw (unsynchronized) path shows up at
---      once. A glitch on push never reaches them, and a switch change reaches
---      IP_PIN and IP_LED 2 edges later (2 or 3 accepted), never in the same
---      cycle;
---  (g) at every instant, once a clk_proc edge has sampled rst = '1', IP_PIN
---      reads no button until rst falls (C_PUSH_SYNC is reset by rst). To make
---      this bite, a button is held down across a press of the reset button;
---      once rst falls, the held button comes back after the debounce time
---      (16 to 18 edges), not at once;
---  (h) at every instant: the CPU, the bus, IP_PIN, IP_LED, the PLIC and the
---      CLINT see the same rst (the one whose release (a) and (b) time); they
---      and PS_Link's axi_clk run on clk_proc; HDMI_simple runs on the board
---      clock.
---  (i) at every instant: PROC's MMCM is fed by the board clock and is never
---      held in reset, and PS_Link's hdmi_pixel_clk is HDMI_simple's pixel
---      clock (the read clock of the HDMI FIFO).
---  (j) at every instant: the CPU's mem_busy is '0' whenever its mem_addr is
---      outside the DDR range (0x8000_0000 - 0x8FFF_FFFF), although ddr_busy
---      is always '1': PROC must stall only the stores to the DDR. The CPU
---      fetches through the program RAM all along (it ignores mem_busy there),
---      so this is checked at every address it puts out. With no program, the
---      CPU puts out only 0x0 and about 0x1000: only the lower bound of the DDR
---      decode is exercised, not DDR_HIGH (no slave lies above it).
--- Not checked: C_SWITCH_SYNC's rst (no debounce on the switches, so it is
--- unused) and the reset of the pppp edge detector (rst and rst_axi are both
--- asserted whenever it matters): neither is observable here; C_RAM_PROG's
--- clock; the BUFG (clk_gen and clk_proc carry the same values in simulation);
--- PROC's MMCM settings (the model makes 100 MHz whatever they say); the DDR
--- side of the store back-pressure (mem_busy = ddr_busy for a store to the DDR:
--- the CPU runs no program here, so it never stores; scripts/run_sim.sh checks
--- it, PS_Link_sim stops on a store offered while ddr_busy = '1'); and the
--- board debounce time (1_000_000 cycles; 16 in simulation).
--- =============================================================================
+-- Checks, marked by their letter below:
+--   (a) power-up: rst holds until 16 clk_proc edges after the lock
+--   (b) the reset button asserts rst at once; released after 16 edges
+--   (c) axi_rst follows the lock alone, never the button
+--   (d) HDMI_simple is in reset whenever the DDR reader is
+--   (e) a bouncing press gives one pppp pulse, a glitch none
+--   (f) IP_PIN, IP_LED and the PLIC see only synchronized inputs
+--   (g) rst also clears the button debounce
+--   (h) one rst and one clk_proc for the CPU side; the board clock for HDMI_simple
+--   (i) PROC's MMCM inputs, and PS_Link's pixel clock
+--   (j) ddr_busy reaches the CPU only for DDR addresses
+--
+-- Not checked: C_SWITCH_SYNC's rst (unused without a debounce) and the reset of the
+-- pppp edge detector, not observable here; C_RAM_PROG's clock; the BUFG; the MMCM
+-- settings; the upper bound of the DDR decode and stores that do wait on ddr_busy
+-- (the CPU runs no program; run_sim.sh covers the latter); the board's debounce time
+-- (1_000_000 cycles, 16 in simulation).
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -209,9 +132,8 @@ library ieee;
 use ieee.std_logic_1164.all;
 use work.tb_PROC_wiring_pkg.all;
 
--- Stand-in for PS_Link: drives the HDMI-side outputs like PS_Link_sim (no
--- pixels, reset_mem always acknowledged), keeps ddr_busy at '1' and copies its
--- AXI clock and the two resets.
+-- Stand-in for PS_Link (PS_Link_sim would overwrite sim/vram_writes.txt): no
+-- pixels, reset_mem always acknowledged, ddr_busy always '1'.
 entity tb_PROC_wiring_pslink is
     port (
         axi_clk            : in  std_logic;
@@ -249,8 +171,8 @@ use ieee.numeric_std.all;
 use work.PKG.all;
 use work.tb_PROC_wiring_pkg.all;
 
--- The real CPU, plus a copy of its clk and rst. Same generics and ports as
--- the CPU component of PKG (including mem_busy, the store back-pressure).
+-- The spies. Each one is the real block, with the generics and ports of its
+-- component, plus a copy of its clk, rst and a few ports.
 entity tb_PROC_wiring_cpu is
     generic (
         RESET_VECTOR     : waddr   := waddr_zero;
@@ -302,7 +224,6 @@ use ieee.numeric_std.all;
 use work.PKG.all;
 use work.tb_PROC_wiring_pkg.all;
 
--- The real PROC_bus, plus a copy of its clk and rst.
 entity tb_PROC_wiring_bus is
     generic (
         N_SLAVE : integer;
@@ -343,7 +264,6 @@ use ieee.numeric_std.all;
 use work.PKG.all;
 use work.tb_PROC_wiring_pkg.all;
 
--- The real IP_PIN, plus a copy of its clk, rst and pin inputs.
 entity tb_PROC_wiring_pin is
     port (
         clk   : in  std_logic;
@@ -376,7 +296,6 @@ use ieee.numeric_std.all;
 use work.PKG.all;
 use work.tb_PROC_wiring_pkg.all;
 
--- The real IP_LED, plus a copy of its clk, rst and switch inputs.
 entity tb_PROC_wiring_led is
     port (
         clk    : in  std_logic;
@@ -412,7 +331,6 @@ use ieee.numeric_std.all;
 use work.PKG.all;
 use work.tb_PROC_wiring_pkg.all;
 
--- The real IP_PLIC, plus a copy of its clk, rst and push inputs.
 entity tb_PROC_wiring_plic is
     port (
         clk   : in  std_logic;
@@ -448,7 +366,6 @@ use ieee.numeric_std.all;
 use work.PKG.all;
 use work.tb_PROC_wiring_pkg.all;
 
--- The real IP_CLINT, plus a copy of its clk and rst.
 entity tb_PROC_wiring_clint is
     port (
         clk    : in  std_logic;
@@ -483,7 +400,6 @@ library ieee;
 use ieee.std_logic_1164.all;
 use work.tb_PROC_wiring_pkg.all;
 
--- The real HDMI_simple, plus a copy of its clk and rst inputs.
 entity tb_PROC_wiring_hdmi is
     port (
         clk            : in  std_logic;
@@ -559,6 +475,7 @@ configuration tb_PROC_wiring_cfg of PROC is
             use entity work.tb_PROC_wiring_clint(spy);
         end for;
         for C_PS_Link_inst : PS_Link
+            -- only the ports used here: the others stay open
             use entity work.tb_PROC_wiring_pslink(stand_in)
                 port map (
                     axi_clk            => axi_clk,
@@ -600,19 +517,6 @@ architecture bench of tb_PROC_wiring is
     signal reset  : std_logic := '1';      -- the reset button, held at power-up
     signal switch : unsigned(3 downto 0) := "0000";
     signal push   : unsigned(2 downto 0) := "000";
-    signal led    : unsigned(3 downto 0);
-    signal channel_n, channel_p : std_logic_vector(2 downto 0);
-    signal clk_p, clk_n, out_en, scl, sda : std_logic;
-    signal DDR_addr : std_logic_vector(14 downto 0) := (others => 'Z');
-    signal DDR_ba : std_logic_vector(2 downto 0) := (others => 'Z');
-    signal DDR_cas_n, DDR_ck_n, DDR_ck_p, DDR_cke, DDR_cs_n : std_logic := 'Z';
-    signal DDR_dm : std_logic_vector(3 downto 0) := (others => 'Z');
-    signal DDR_dq : std_logic_vector(31 downto 0) := (others => 'Z');
-    signal DDR_dqs_n, DDR_dqs_p : std_logic_vector(3 downto 0) := (others => 'Z');
-    signal DDR_odt, DDR_ras_n, DDR_reset_n, DDR_we_n : std_logic := 'Z';
-    signal FIXED_IO_ddr_vrn, FIXED_IO_ddr_vrp : std_logic := 'Z';
-    signal FIXED_IO_mio : std_logic_vector(53 downto 0) := (others => 'Z');
-    signal FIXED_IO_ps_clk, FIXED_IO_ps_porb, FIXED_IO_ps_srstb : std_logic := 'Z';
 
     signal done : boolean := false;
 
@@ -672,21 +576,11 @@ begin
 
     DUT : configuration work.tb_PROC_wiring_cfg
         generic map (FILE_PROG => "none", mutant => 0)
-        port map (clk => clk, reset => reset, switch => switch, push => push, led => led,
-                  channel_n => channel_n, channel_p => channel_p, clk_p => clk_p, clk_n => clk_n,
-                  cec => '0', hpd => '0', out_en => out_en, scl => scl, sda => sda,
-                  DDR_addr => DDR_addr, DDR_ba => DDR_ba, DDR_cas_n => DDR_cas_n, DDR_ck_n => DDR_ck_n,
-                  DDR_ck_p => DDR_ck_p, DDR_cke => DDR_cke, DDR_cs_n => DDR_cs_n, DDR_dm => DDR_dm,
-                  DDR_dq => DDR_dq, DDR_dqs_n => DDR_dqs_n, DDR_dqs_p => DDR_dqs_p, DDR_odt => DDR_odt,
-                  DDR_ras_n => DDR_ras_n, DDR_reset_n => DDR_reset_n, DDR_we_n => DDR_we_n,
-                  FIXED_IO_ddr_vrn => FIXED_IO_ddr_vrn, FIXED_IO_ddr_vrp => FIXED_IO_ddr_vrp,
-                  FIXED_IO_mio => FIXED_IO_mio, FIXED_IO_ps_clk => FIXED_IO_ps_clk,
-                  FIXED_IO_ps_porb => FIXED_IO_ps_porb, FIXED_IO_ps_srstb => FIXED_IO_ps_srstb);
+        port map (clk => clk, reset => reset, switch => switch, push => push,
+                  cec => '0', hpd => '0');   -- outputs and DDR/FIXED_IO pins: open
 
-    ---------------------------------------------------------------------------
-    -- Monitor: numbers the clk_proc edges, notes when things change, and
-    -- checks the rules that must hold at every instant.
-    ---------------------------------------------------------------------------
+    -- Numbers the clk_proc edges, notes when things change, and checks the rules
+    -- that must hold at every instant.
     monitor : process
         variable n         : natural := 0;      -- clk_proc rising edges so far
         variable t_edge    : time    := 0 ns;   -- time of the last one
@@ -782,7 +676,6 @@ begin
                       " clocked by clk_proc, reach IP_LED");
                 led_sw_edge <= n;
             end if;
-            -- (f) pppp, the PLIC's push input
             if p_irq_push'event then
                 check(now = t_edge, "the PLIC's push input (pppp) changed at " & ns_image(now) &
                       ", between two clk_proc edges: it is computed from the raw buttons, or not" &
@@ -823,6 +716,7 @@ begin
                   "at " & ns_image(now) & " HDMI_simple's clk (" & to_string(p_hdmi_clk) &
                   ") is not the board clock (" & to_string(clk) & "): its MMCM (ClockGenApprox)" &
                   " expects 125 MHz");
+            -- (i) PROC's MMCM inputs, and PS_Link's pixel clock
             check(p_mmcm_clkin = clk and p_mmcm_rst = '0', "at " & ns_image(now) &
                   " PROC's MMCM is not fed by the board clock, or is held in reset");
             check(p_ps_pixclk = p_hdmi_pixclk, "at " & ns_image(now) &
@@ -852,9 +746,6 @@ begin
         end if;
     end process;
 
-    ---------------------------------------------------------------------------
-    -- Stimulus and the checks of each step
-    ---------------------------------------------------------------------------
     stim : process
         variable t0 : time;
         variable n0 : integer;
@@ -903,10 +794,8 @@ begin
 
         variable btn0, pulses0 : natural;
     begin
-        -------------------------------------------------------------------
-        -- (a)(c)(d) Power-up. The button is held at first, the MMCM is not
-        -- locked: everything must be in reset before the first clock edge.
-        -------------------------------------------------------------------
+        -- (a)(c)(d) Power-up, with the button held at first and no lock:
+        -- everything must be in reset before the first clock edge.
         wait for 1 ns;
         check(p_rst_pin = '1', "rst is '" & to_string(p_rst_pin) & "' at 1 ns: not in reset at power-up");
         check(p_axi_rst = '1', "axi_rst (PS_Link) is '" & to_string(p_axi_rst) &
@@ -923,13 +812,10 @@ begin
         check(p_axi_rst = '1' and axi_rel_edge = -1, "axi_rst was released before the MMCM locked");
 
         lock_ctl <= '1';                        -- 3 ns after an edge
-        report "MMCM locked at " & ns_image(now);
         wait_release(p_rst_pin, (SYNC + 4) * T);
         wait_release(p_axi_rst, 4 * T);
         check_release(p_rst_pin, rst_rel_edge, lock_edge, "rst, after the MMCM locked");
         check_release(p_axi_rst, axi_rel_edge, lock_edge, "axi_rst (PS_Link), after the MMCM locked");
-        report "power-up: rst released on edge " & integer'image(rst_rel_edge - lock_edge) &
-               " after the lock, axi_rst on edge " & integer'image(axi_rel_edge - lock_edge);
 
         -- (d) the raster leaves reset after the DDR reader
         wait_release(p_reset_mem, 10 * T);
@@ -937,12 +823,8 @@ begin
         check(rmem_rel_edge > axi_rel_edge,
               "hdmi_reset_mem released on edge " & integer'image(rmem_rel_edge) &
               ", not after axi_rst (edge " & integer'image(axi_rel_edge) & ")");
-        report "power-up: hdmi_reset_mem released " & integer'image(rmem_rel_edge - axi_rel_edge) &
-               " edges after axi_rst";
 
-        -------------------------------------------------------------------
         -- (b)(c)(d) Reset button: a 44 ns press, between two edges
-        -------------------------------------------------------------------
         wait_edges(5);
         t0 := now;
         reset <= '1';
@@ -970,12 +852,8 @@ begin
         check(rst_rise_t = t0, "a 2 ns press of the reset button did not assert rst at once");
         wait_release(p_rst_pin, (SYNC + 4) * T);
         check_release(p_rst_pin, rst_rel_edge, n0, "rst, after a 2 ns press of the reset button");
-        report "reset button: rst asserted at once, released on edge " & integer'image(SYNC) &
-               " after the release; axi_rst untouched";
 
-        -------------------------------------------------------------------
         -- (e)(f) Buttons
-        -------------------------------------------------------------------
         wait_edges(5);
         btn0 := pin_btn_changes;
         pulses0 := pppp_pulses;
@@ -1019,18 +897,10 @@ begin
         buttons("000", 80);
         check(pppp_pulses = pulses0 + 3, "a press of button 0 did not give exactly one pppp pulse");
         check(pin_btn_changes = btn0 + 6, "IP_PIN did not show the press and release of button 0");
-        report "buttons: glitches filtered, " & integer'image(pppp_pulses - pulses0) &
-               " pppp pulses for 3 presses (one bouncing)";
 
-        -------------------------------------------------------------------
-        -- (g) A button held down across a press of the reset button. The
-        -- button debounce (C_PUSH_SYNC, a direct entity instantiation: no spy
-        -- possible) must be reset by rst like the rest of the CPU side: IP_PIN
-        -- reads no button from the first clk_proc edge after rst rises (its
-        -- reset is synchronous) until rst falls; the postponed process checks
-        -- this at every instant. Then the held button must come back only
-        -- after a full debounce time.
-        -------------------------------------------------------------------
+        -- (g) A button held across a press of the reset button. IP_PIN must read no
+        -- button until rst falls (the postponed process checks every instant), then
+        -- the held one comes back only after a full debounce time.
         wait_edges(5);
         buttons("001", DEBOUNCE + 8);
         check(p_pin(18 downto 16) = "001", "button 0, held for " & integer'image(DEBOUNCE + 8) &
@@ -1055,14 +925,10 @@ begin
               "the held button 0 came back on IP_PIN " & integer'image(pin_btn_edge - rst_rel_edge) &
               " edges after rst fell (buttons = " & to_string(p_pin(18 downto 16)) & "), expected " &
               integer'image(DEBOUNCE) & " to " & integer'image(DEBOUNCE + 2));
-        report "button held across a reset: IP_PIN read 000 while rst = '1'; the button came back " &
-               integer'image(pin_btn_edge - rst_rel_edge) & " edges after rst fell";
         buttons("000", DEBOUNCE + 8);
         check(p_pin(18 downto 16) = "000", "IP_PIN does not show the release of button 0");
 
-        -------------------------------------------------------------------
         -- (f) Switches: 2 flip-flops, so 2 edges of latency (2 or 3 accepted)
-        -------------------------------------------------------------------
         n0 := edge_no;
         switch <= "1010";
         wait until p_pin(3 downto 0) = "1010" and p_led_sw = "010" for 6 * T;
@@ -1073,8 +939,6 @@ begin
               "a switch change reached IP_PIN " & integer'image(pin_sw_edge - n0) & " edge(s) later, expected 2 or 3");
         check(led_sw_edge - n0 >= 2 and led_sw_edge - n0 <= 3,
               "a switch change reached IP_LED " & integer'image(led_sw_edge - n0) & " edge(s) later, expected 2 or 3");
-        report "switches: IP_PIN sees a change " & integer'image(pin_sw_edge - n0) &
-               " edges later, IP_LED " & integer'image(led_sw_edge - n0) & " edges later";
         wait_edges(5);
         n0 := edge_no;
         switch <= "0101";
@@ -1085,10 +949,8 @@ begin
               led_sw_edge - n0 >= 2 and led_sw_edge - n0 <= 3,
               "a second switch change did not reach IP_PIN and IP_LED 2 or 3 edges later");
 
-        -------------------------------------------------------------------
-        -- (c)(d) Loss of lock, with the reset button held: both sides reset
-        -- at once; after re-locking, axi_rst follows the lock alone.
-        -------------------------------------------------------------------
+        -- (c)(d) Loss of lock with the reset button held: both sides reset at once;
+        -- after re-locking, axi_rst follows the lock alone.
         wait_edges(5);
         reset <= '1';
         wait_edges(3);
@@ -1109,14 +971,10 @@ begin
         reset <= '0';
         wait_release(p_rst_pin, (SYNC + 4) * T);
         check_release(p_rst_pin, rst_rel_edge, n0, "rst, after the reset button was released");
-        report "loss of lock: both sides reset at once; axi_rst released " & integer'image(SYNC) &
-               " edges after re-locking, rst " & integer'image(SYNC) & " edges after the button";
 
         wait_edges(5);
         check(busy_checks.value >= 100, "(j) checked only " & integer'image(busy_checks.value) &
               " instants with a non-DDR mem_addr: the CPU did not fetch as expected");
-        report "store back-pressure: mem_busy stayed '0' at " & integer'image(busy_checks.value) &
-               " instants with a non-DDR mem_addr while ddr_busy = '1'";
         if errors.value = 0 then
             report "tb_PROC_wiring: PASS";
         else

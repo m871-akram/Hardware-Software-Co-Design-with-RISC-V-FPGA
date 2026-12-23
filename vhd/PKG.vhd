@@ -26,7 +26,7 @@ package PKG is
 
 ----------- Types ----------
     type ALU_op_type is (
-        ALU_plus,  
+        ALU_plus,
         ALU_minus,
         UNDEFINED
     );
@@ -37,7 +37,7 @@ package PKG is
         UNDEFINED
     );
     type ALU_Y_select is   (
-        ALU_Y_immI,   
+        ALU_Y_immI,
         ALU_Y_rf_rs2,
         UNDEFINED
     );
@@ -49,7 +49,7 @@ package PKG is
         UNDEFINED
     );
     type SHIFTER_Y_select is   (
-        SHIFTER_Y_ir_sh,   
+        SHIFTER_Y_ir_sh,
         SHIFTER_Y_rs2,
         UNDEFINED
     );
@@ -72,7 +72,7 @@ package PKG is
     );
 
     type AD_Y_select is   (
-        AD_Y_immI,   
+        AD_Y_immI,
         AD_Y_immS,
         UNDEFINED
     );
@@ -103,7 +103,7 @@ package PKG is
         TO_PC_Y_cst_x04,
         UNDEFINED
     );
-                    
+
     type ADDR_select is (
         ADDR_from_pc,
         ADDR_from_ad,
@@ -157,10 +157,7 @@ package PKG is
         CSR_sel             : CSR_select;
         MEPC_sel            : MEPC_select;
 
-        -- Bit 3 (MIE) de mstatus, comme le définit le sujet (annexe C.3) :
-        --   MSTATUS_mie_set   (mret, S_Mret)         : écrit 1 dans le bit 3
-        --   MSTATUS_mie_reset (entrée en trap, S_IT) : écrit 0 dans le bit 3
-        -- (simplification demandée par la note 18 de l'annexe F.4 : pas de MPIE)
+        -- mstatus.MIE (bit 3) : mret écrit 1, l'entrée en trap écrit 0 (annexe C.3)
         MSTATUS_mie_set     : std_logic;
         MSTATUS_mie_reset   : std_logic;
 
@@ -307,8 +304,7 @@ package PKG is
             mem_dataout : out w32;
             mem_we      : out std_logic;
             mem_ce      : out std_logic;
-            -- '1': the addressed slave cannot take a store now; a store
-            -- waits (mem_ce = mem_we = '0') until it drops (loads ignore it)
+            -- Store back-pressure (see CPU.vhd)
             mem_busy    : in  std_logic := '0';
 
             -- Debug interface
@@ -332,7 +328,7 @@ package PKG is
             cmd    : out PO_cmd;
             status : in  PO_status;
 
-            -- Store back-pressure from the memory bus (see CPU)
+            -- Store back-pressure (see CPU.vhd)
             mem_busy : in std_logic := '0'
         );
     end component CPU_PC;
@@ -436,7 +432,7 @@ package PKG is
             datai : in  w32;
             datao : out w32;
             we    : in  std_logic;
-            ce    : in  std_logic 
+            ce    : in  std_logic
         );
     end component IP_PLIC;
 
@@ -460,7 +456,7 @@ package PKG is
             datai  : in  w32;
             datao  : out w32;
             we     : in  std_logic;
-            ce     : in  std_logic 
+            ce     : in  std_logic
         );
     end component IP_CLINT;
 

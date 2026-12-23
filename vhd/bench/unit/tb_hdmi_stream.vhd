@@ -1,111 +1,27 @@
--- deps: vhd/hdmi/HDMI_pkg.vhd vhd/hdmi/ControlEncoder.vhd vhd/hdmi/TERC4Encoder.vhd vhd/hdmi/VideoEncoder.vhd vhd/hdmi/TMDSEncoder.vhd vhd/hdmi/VIC_Interpreter.vhd vhd/hdmi/OutputSERDES.vhd vhd/hdmi/ClockGenApprox.vhd vhd/hdmi/HDMI_PC.vhd vhd/hdmi/HDMI_PO.vhd vhd/hdmi/HDMI_Controller.vhd vhd/hdmi/HDMI_simple.vhd
+-- deps: vhd/hdmi/HDMI_pkg.vhd vhd/hdmi/ControlEncoder.vhd vhd/hdmi/TERC4Encoder.vhd vhd/hdmi/VideoEncoder.vhd vhd/hdmi/TMDSEncoder.vhd vhd/hdmi/VIC_Interpreter.vhd vhd/hdmi/OutputSERDES.vhd vhd/hdmi/ClockGenApprox.vhd vhd/hdmi/HDMI_PC.vhd vhd/hdmi/HDMI_PO.vhd vhd/hdmi/HDMI_Controller.vhd vhd/hdmi/HDMI_simple.vhd vhd/bench/unit/hdmi_tap.vhd
 -- libs: unisim=vhd/sim/unisim_mock.vhd
 --
--- tb_hdmi_stream: is the encoded HDMI stream well formed?  (HDMI 1.4 §5.2)
+-- Is the encoded HDMI stream well formed (HDMI 1.4 §5.2)? The real HDMI_simple runs
+-- in 1280x720p60 (VIC 4); taps replace its serializers and an HDMI sink parses the
+-- 10-bit characters:
 --
--- The REAL HDMI_simple runs in 1280x720p60 (VIC 4).  The three serializers inside
--- HDMI_PO are replaced (configuration below) by taps that record the 10-bit TMDS
--- characters, and an HDMI "sink" model parses them like a receiver would:
+--   control period: ch0 carries (VSYNC, HSYNC), ch1 and ch2 carry CTL0..3
+--   preamble:       8 identical control characters, CTL0..3 = 1000 before video,
+--                   1010 before a data island
+--   video period:   2 guard-band characters, then 1280 pixels
+--   data island:    2 guard-band characters, a 32-character packet (TERC4), 2 more
+--                   guard-band characters
 --
---   control period: 4 control characters; ch0 carries (VSYNC, HSYNC), ch1/ch2 carry CTL0..3
---   preamble:       8 IDENTICAL control characters, CTL = 1000 before video,
---                   CTL = 1010 before a data island (CTL0 first)
---   video period:   2 guard-band characters, then 1280 TMDS pixels
---   data island:    2 guard-band characters, one 32-character packet (TERC4), 2 guard-band characters
---
--- Checks (each category is counted separately in the final summary):
---   PREAMBLE  : every video period and every data island is preceded by exactly
---               8 identical preamble characters with the right CTL value;
---   ISLAND    : guard bands are exactly 2 characters, the packet is 32 TERC4
---               characters, ch0 bit 3 is 0 on packet character 0 only (so the 32
---               characters go out in order), HSYNC/VSYNC stay consistent;
---   INFOFRAME : the packet is the AVI InfoFrame of the default HDMI_AVI record:
---               header HB0..HB2 = 82 02 0D sent in that order, then the header ECC;
---               PB0 = checksum (all bytes sum to 0 mod 256); PB1..PB13 as expected;
---               every ECC byte makes a valid BCH codeword (checked by GF(2) division
---               by g(x) = x^8 + x^7 + x^6 + 1, independent of the encoder's LFSR) and
---               equals the value from an independent Python model
---               (header E4, subpackets 6F 00 00 00);
---   TIMING    : the "no collateral change" check.  Positions are pinned to what the
---               design produced BEFORE the fixes: 1280 active / 1650 total characters
---               per line, HSYNC 40 wide, 720 active / 750 total lines, VSYNC 5 lines,
---               AVI data island at the start of vertical blanking.
---               Note: the horizontal porches are 109 (front) and 221 (back) characters,
---               not CEA-861's 110 / 220: HSYNC/VSYNC leave HDMI_PO one character ahead
---               of the data they belong to.  This one-character lead is older than these
---               fixes and is deliberately kept here; it does not affect DE-based sinks.
-
-library ieee;
-use ieee.std_logic_1164.all;
-use work.HDMI_pkg.all;
-
-package tb_hdmi_stream_pkg is
-    -- 10-bit characters handed to the serializers: ch0 = blue, ch1 = green, ch2 = red.
-    signal tap_ch0, tap_ch1, tap_ch2 : tmds_signal;
-end package;
-
-library ieee;
-use ieee.std_logic_1164.all;
-use work.HDMI_pkg.all;
-use work.tb_hdmi_stream_pkg.all;
-
--- Same ports as OutputSERDES: records the character instead of serializing it.
-entity tb_hdmi_stream_tap is
-    generic (CH : natural);
-    port (
-        D : in tmds_signal;
-        rst : in std_logic;
-        clk : in std_logic;
-        clk_div : in std_logic;
-        q : out std_logic
-    );
-end entity;
-
-architecture spy of tb_hdmi_stream_tap is
-begin
-    g0 : if CH = 0 generate tap_ch0 <= D; end generate;
-    g1 : if CH = 1 generate tap_ch1 <= D; end generate;
-    g2 : if CH = 2 generate tap_ch2 <= D; end generate;
-    q <= D(0);
-end architecture;
-
--- The real HDMI_simple, with only the three serializers swapped for taps.
-configuration tb_hdmi_stream_cfg of HDMI_simple is
-    for structural
-        for C_HDMI_Controller : HDMI_Controller
-            use entity work.HDMI_Controller(simple);
-            for simple
-                for po : HDMI_PO
-                    use entity work.HDMI_PO(po);
-                    for po
-                        for GEN_TMDS_SERDES(0)
-                            for serializer_0 : OutputSERDES
-                                use entity work.tb_hdmi_stream_tap(spy) generic map (CH => 0);
-                            end for;
-                        end for;
-                        for GEN_TMDS_SERDES(1)
-                            for serializer_0 : OutputSERDES
-                                use entity work.tb_hdmi_stream_tap(spy) generic map (CH => 1);
-                            end for;
-                        end for;
-                        for GEN_TMDS_SERDES(2)
-                            for serializer_0 : OutputSERDES
-                                use entity work.tb_hdmi_stream_tap(spy) generic map (CH => 2);
-                            end for;
-                        end for;
-                    end for;
-                end for;
-            end for;
-        end for;
-    end for;
-end configuration;
+-- Errors are counted as PREAMBLE, ISLAND, INFOFRAME or TIMING. INFOFRAME does not
+-- trust the encoder: each codeword is divided by g(x) = x^8 + x^7 + x^6 + 1 instead
+-- of rerunning its LFSR, and the expected bytes come from a separate Python model.
+-- TIMING pins today's positions, which are one character off CEA-861 (see H_FP).
 
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
-use std.textio.all;
 use work.HDMI_pkg.all;
-use work.tb_hdmi_stream_pkg.all;
+use work.hdmi_tap_pkg.all;
 
 entity tb_hdmi_stream is
 end entity;
@@ -113,19 +29,15 @@ end entity;
 architecture bench of tb_hdmi_stream is
     constant T_PIX : time := 13.468 ns;      -- 74.25 MHz pixel clock
 
-    -- Expected stream structure (VIC 4, as produced before the fixes)
+    -- Expected stream structure (VIC 4)
     constant H_ACTIVE : natural := 1280;
     constant H_TOTAL : natural := 1650;
     constant H_SYNC : natural := 40;
-    -- TODO: known, pre-existing one-character sync lead.  cmd.hsync/vsync go to
-    -- the encoders without the 1-cycle delay that data_type_q and ctl_q get in
-    -- HDMI_PO, so HSYNC/VSYNC lead the data by one character: hence 109/221
-    -- here instead of CEA-861's 110/220 for 720p60.  A future fix registers
-    -- hsync/vsync next to ctl_q in HDMI_PO; then H_FP = 110 and H_BP = 220, and
-    -- the vertical counts move by one too: V_FP_CHARS = 5 * H_TOTAL + 1 and
-    -- V_BP_CHARS = 20 * H_TOTAL + 370 (checked by running this bench with that
-    -- change applied).
-    constant H_FP : natural := 109;          -- CEA-861: 110 (see header note)
+    -- TODO: HSYNC/VSYNC lead the data by one character, because HDMI_PO does not
+    -- register cmd.hsync/vsync next to data_type_q and ctl_q: hence 109/221 where
+    -- CEA-861 has 110/220. With that fix: H_FP = 110, H_BP = 220,
+    -- V_FP_CHARS = 5 * H_TOTAL + 1 and V_BP_CHARS = 20 * H_TOTAL + 370.
+    constant H_FP : natural := 109;          -- CEA-861: 110
     constant H_BP : natural := 221;          -- CEA-861: 220 (counted up to the first video character)
     constant V_ACTIVE : natural := 720;
     constant V_TOTAL : natural := 750;
@@ -148,28 +60,7 @@ architecture bench of tb_hdmi_stream is
     signal pclk : std_logic;
     signal r, g, b : std_logic_vector(7 downto 0);
     signal ack, reset_mem : std_logic;
-    signal channel_n, channel_p : std_logic_vector(2 downto 0);
-    signal clk_p, clk_n, out_en, scl, sda : std_logic;
     signal done : boolean := false;
-
-    -- the 4 control-period characters (HDMI 1.4 §5.4.2)
-    function is_ctrl(q : tmds_signal) return boolean is
-    begin
-        return q = "1101010100" or q = "0010101011" or q = "0101010100" or q = "1010101011";
-    end function;
-
-    -- (C1, C0) of a control character
-    function ctrl_bits(q : tmds_signal) return std_logic_vector is
-        variable c : std_logic_vector(1 downto 0);
-    begin
-        case q is
-            when "1101010100" => c := "00";
-            when "0010101011" => c := "01";
-            when "0101010100" => c := "10";
-            when others => c := "11";
-        end case;
-        return c;
-    end function;
 
     -- TERC4 decoding table (HDMI 1.4 §5.4.3); "XXXX" if q is not a TERC4 character
     function terc4(q : tmds_signal) return std_logic_vector is
@@ -217,11 +108,6 @@ architecture bench of tb_hdmi_stream is
         end loop;
         return rem8;
     end function;
-
-    function hex(v : std_logic_vector) return string is
-    begin
-        return to_hstring(v);
-    end function;
 begin
     clk <= not clk after T_PIX / 2 when not done;
 
@@ -232,21 +118,16 @@ begin
         wait;
     end process;
 
-    dut : configuration work.tb_hdmi_stream_cfg
+    dut : configuration work.hdmi_tap_cfg
         port map (
             clk => clk,
             rst => rst,
-            channel_n => channel_n,
-            channel_p => channel_p,
-            clk_p => clk_p,
-            clk_n => clk_n,
+            channel_n => open, channel_p => open, clk_p => open, clk_n => open,
             debug_button_1 => '0',
             debug_button_2 => '0',
             cec => '0',
             hpd => '1',
-            out_en => out_en,
-            scl => scl,
-            sda => sda,
+            out_en => open, scl => open, sda => open,
             r => r,
             g => g,
             b => b,
@@ -273,7 +154,6 @@ begin
         type count_array is array (C_PRE to C_TIM) of natural;
         variable errs : count_array := (others => 0);
         variable shown : natural := 0;
-        variable l : line;
 
         variable st : state_t := S_CTRL;
         variable n : natural := 0;                    -- character number
@@ -309,8 +189,7 @@ begin
             errs(cat) := errs(cat) + 1;
             if shown < MAX_ERRORS_SHOWN then
                 shown := shown + 1;
-                write(l, string'("ERROR @char ") & integer'image(n) & ": " & msg);
-                writeline(output, l);
+                report "ERROR @char " & integer'image(n) & ": " & msg;
             end if;
         end procedure;
 
@@ -343,16 +222,16 @@ begin
             -- header: HB0, HB1, HB2 in that order, then its ECC
             for i in 0 to 2 loop
                 if hb(i) /= EXP_HB(i) then
-                    fail(C_INF, "header byte HB" & integer'image(i) & " = 0x" & hex(hb(i)) &
-                         ", expected 0x" & hex(EXP_HB(i)) & "  (received HB0..3 = " & hex(hb(0)) &
-                         " " & hex(hb(1)) & " " & hex(hb(2)) & " " & hex(hb(3)) & ")");
+                    fail(C_INF, "header byte HB" & integer'image(i) & " = 0x" & to_hstring(hb(i)) &
+                         ", expected 0x" & to_hstring(EXP_HB(i)) & "  (received HB0..3 = " & to_hstring(hb(0)) &
+                         " " & to_hstring(hb(1)) & " " & to_hstring(hb(2)) & " " & to_hstring(hb(3)) & ")");
                 end if;
             end loop;
             if bch_remainder(hdr) /= x"00" then
-                fail(C_INF, "header + ECC is not a valid BCH(32,24) codeword (ECC sent: 0x" & hex(hb(3)) & ")");
+                fail(C_INF, "header + ECC is not a valid BCH(32,24) codeword (ECC sent: 0x" & to_hstring(hb(3)) & ")");
             end if;
             if hb(3) /= EXP_HB(3) then
-                fail(C_INF, "header ECC = 0x" & hex(hb(3)) & ", expected 0x" & hex(EXP_HB(3)));
+                fail(C_INF, "header ECC = 0x" & to_hstring(hb(3)) & ", expected 0x" & to_hstring(EXP_HB(3)));
             end if;
             -- payload
             sum := (others => '0');
@@ -362,21 +241,21 @@ begin
             for i in 0 to 27 loop
                 sum := sum + unsigned(pb(i));
                 if pb(i) /= EXP_PB(i) then
-                    fail(C_INF, "PB" & integer'image(i) & " = 0x" & hex(pb(i)) & ", expected 0x" & hex(EXP_PB(i)));
+                    fail(C_INF, "PB" & integer'image(i) & " = 0x" & to_hstring(pb(i)) & ", expected 0x" & to_hstring(EXP_PB(i)));
                 end if;
             end loop;
             if sum /= 0 then
-                fail(C_INF, "checksum wrong: HB0..HB2 + PB0..PB27 = 0x" & hex(std_logic_vector(sum)) &
+                fail(C_INF, "checksum wrong: HB0..HB2 + PB0..PB27 = 0x" & to_hstring(std_logic_vector(sum)) &
                      " mod 256, must be 0x00");
             end if;
             for s in 0 to 3 loop
                 if bch_remainder(sp(s)) /= x"00" then
                     fail(C_INF, "subpacket " & integer'image(s) & " is not a valid BCH(64,56) codeword (ECC sent: 0x" &
-                         hex(ecc(s)) & ")");
+                         to_hstring(ecc(s)) & ")");
                 end if;
                 if ecc(s) /= EXP_SP_ECC(s) then
-                    fail(C_INF, "subpacket " & integer'image(s) & " ECC = 0x" & hex(ecc(s)) &
-                         ", expected 0x" & hex(EXP_SP_ECC(s)));
+                    fail(C_INF, "subpacket " & integer'image(s) & " ECC = 0x" & to_hstring(ecc(s)) &
+                         ", expected 0x" & to_hstring(EXP_SP_ECC(s)));
                 end if;
             end loop;
             n_islands := n_islands + 1;
@@ -473,22 +352,19 @@ begin
         end procedure;
         procedure finish_run is
         begin
-            write(l, string'("checked: ") & integer'image(n_vpre) & " video preambles, " &
-                  integer'image(n_dpre) & " data-island preambles, " & integer'image(n_islands) &
-                  " AVI InfoFrames, " & integer'image(n_lines) & " video lines, " &
-                  integer'image(n_hsync) & " HSYNC pulses, " & integer'image(frame) & " frame starts");
-            writeline(output, l);
-            write(l, string'("errors: PREAMBLE=") & integer'image(errs(C_PRE)) &
-                  " ISLAND=" & integer'image(errs(C_ISL)) & " INFOFRAME=" & integer'image(errs(C_INF)) &
-                  " TIMING=" & integer'image(errs(C_TIM)));
-            writeline(output, l);
+            report "checked: " & integer'image(n_vpre) & " video preambles, " &
+                   integer'image(n_dpre) & " data-island preambles, " & integer'image(n_islands) &
+                   " AVI InfoFrames, " & integer'image(n_lines) & " video lines, " &
+                   integer'image(n_hsync) & " HSYNC pulses, " & integer'image(frame) & " frame starts";
+            report "errors: PREAMBLE=" & integer'image(errs(C_PRE)) &
+                   " ISLAND=" & integer'image(errs(C_ISL)) & " INFOFRAME=" & integer'image(errs(C_INF)) &
+                   " TIMING=" & integer'image(errs(C_TIM));
             -- the bench must really have looked at a full frame and two data islands
             assert n_lines >= V_ACTIVE + 1 and n_islands >= 2 and n_dpre >= 2 and n_vpre >= V_ACTIVE + 1
                 report "tb_hdmi_stream: not enough of the stream was checked" severity failure;
             assert errs(C_PRE) + errs(C_ISL) + errs(C_INF) + errs(C_TIM) = 0
                 report "tb_hdmi_stream: stream errors (see above)" severity failure;
-            write(l, string'("tb_hdmi_stream: PASS"));
-            writeline(output, l);
+            report "tb_hdmi_stream: PASS";
             std.env.finish;
         end procedure;
     begin

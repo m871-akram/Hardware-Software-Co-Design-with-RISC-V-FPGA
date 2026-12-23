@@ -29,9 +29,8 @@ entity IP_CLINT is
 end entity;
 
 architecture RTL of IP_CLINT is
-    -- mcause value for each interrupt (course spec 5.4, RISC-V privileged
-    -- spec, mcause): bit 31 = 1 means "interrupt", the low bits hold the
-    -- cause CODE (a number), not a one-hot copy of the mip bit.
+    -- mcause (course §5.4): bit 31 = interrupt, low bits = cause code, which is
+    -- a number, not a copy of the mip bit
     constant MCAUSE_MEI : w32 := x"8000_000B" ; -- machine external, code 11
     constant MCAUSE_MTI : w32 := x"8000_0007" ; -- machine timer,    code 7
 
@@ -84,7 +83,7 @@ architecture RTL of IP_CLINT is
     end function reg_to_store;
 begin
 
-    ADDR_word <= addr( 31 downto 2 ) & "00"; 
+    ADDR_word <= addr( 31 downto 2 ) & "00";
     datao <= tmp_datao_q;
 
     mtip <= mtip_q;
@@ -94,10 +93,7 @@ begin
         if clk'event and clk = '1' then
             if rst = '1' then
                 mtime_q     <= ( others => '0' );
-                -- All ones = "never": mtime (reset to 0) cannot reach it, so
-                -- no timer interrupt is requested until software programs
-                -- mtimecmp. Without a reset it was U in simulation and 0 on
-                -- the board (MTIP set from the first cycle).
+                -- "Never": no timer interrupt until software programs mtimecmp
                 mtimecmp_q  <= ( others => '1' );
                 mtip_q      <= '0';
                 tmp_datao_q <= w32_zero;
@@ -109,7 +105,7 @@ begin
             end if;
         end if;
     end process synchrone;
-        
+
     registre: process (all)
     begin
         -- Les registres reprennent la même valeur par défaut
@@ -124,7 +120,7 @@ begin
         else
             mtip_d <= '1';
         end if;
-        
+
         if ce = '1' then
             case ADDR_word is
                 -- Choix du registre :
@@ -172,8 +168,7 @@ begin
             end case;
         end if;
 
-        -- Cause of the interrupt to take. External before timer: same order
-        -- as before, and the RISC-V priority order (MEI > MSI > MTI).
+        -- External before timer: the RISC-V priority order (MEI > MSI > MTI)
         mcause <= w32_zero;
         if not( (mie and mip) = 0) then
             irq <= '1';

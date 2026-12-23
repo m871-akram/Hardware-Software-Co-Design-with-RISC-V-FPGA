@@ -1,19 +1,5 @@
 -- deps: vhd/PKG.vhd vhd/IP_CLINT.vhd
--- =============================================================================
--- tb_IP_CLINT: self-checking unit bench for the CLINT.
---
--- Checks:
---   1. after reset mtimecmp reads FFFFFFFF_FFFFFFFF and MTIP stays 0
---      (no timer interrupt before software programs the timer);
---   2. mcause holds the RISC-V cause code with bit 31 set:
---      machine external = 0x8000000B, machine timer = 0x80000007;
---      external wins when both are pending and enabled; a pending source
---      that is not enabled in mie is ignored;
---   3. the timer fires when mtime reaches mtimecmp and never before: MTIP
---      is 0 on every cycle while mtime < mtimecmp, and 1 at the latest one
---      cycle after mtime reaches mtimecmp (this registered MTIP: exactly
---      then); writing mtimecmp clears MTIP.
--- =============================================================================
+-- CLINT: mtimecmp after reset, mcause encoding and priority, timer deadline.
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -126,7 +112,7 @@ begin
                 severity failure;
         end procedure;
     begin
-        -- 1. Reset value of mtimecmp: no timer interrupt at boot --------------
+        -- 1. Reset value of mtimecmp: no timer interrupt before software sets it
         rst <= '1';
         tick;
         tick;
@@ -140,7 +126,7 @@ begin
         expect_read(A_CMP_LO, x"FFFF_FFFF", "1: mtimecmp low after reset");
         expect_read(A_CMP_HI, x"FFFF_FFFF", "1: mtimecmp high after reset");
 
-        -- 2. mcause encoding and priority -------------------------------------
+        -- 2. mcause encoding and priority
         expect_cause(MIP_MEIP or MIP_MTIP, MIP_MEIP, '1', x"8000_000B",
                      "2: machine external interrupt");
         expect_cause(MIP_MEIP or MIP_MTIP, MIP_MTIP, '1', x"8000_0007",
@@ -154,7 +140,7 @@ begin
         expect_cause(x"0000_0000", x"0000_0000", '0', x"0000_0000",
                      "2: nothing pending");
 
-        -- 3. The timer fires when mtime reaches mtimecmp, never before --------
+        -- 3. The timer fires when mtime reaches mtimecmp, never before
         -- Timing of this RTL: bus_read returns the mtime_q of the cycle before
         -- its clock edge, so after it mtime_q = now_lo + 1, and each tick adds
         -- 1 (mt follows it).  mtip_q latches "mtime_q >= mtimecmp_q" of the
@@ -166,7 +152,6 @@ begin
         mt  := mt + 1;
         bus_write(A_CMP_HI, x"0000_0000");  -- now mtimecmp = cmp
         mt  := mt + 1;
-        -- an interrupt that comes early is a bug: check every single cycle
         while mt < cmp loop
             assert mtip = '0'
                 report "3: MTIP set while mtime = mtimecmp - " &

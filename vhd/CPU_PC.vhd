@@ -16,8 +16,7 @@ entity CPU_PC is
         -- Interface PC to PO
         cmd    : out PO_cmd ;
         status : in  PO_status ;
-        -- Store back-pressure: '1' = the addressed slave cannot take a
-        -- store now (S_ecriture_Mem waits). Loads and fetches ignore it.
+        -- Store back-pressure (see CPU.vhd)
         mem_busy : in std_logic := '0'
     );
 end entity;
@@ -40,11 +39,11 @@ architecture RTL of CPU_PC is
         S_Andi,
         S_Xor,
         S_Xori,
-        S_Sub,     
-        S_Srl,     
-        S_Sra,     
-        S_Srai,    
-        S_Slli,    
+        S_Sub,
+        S_Srl,
+        S_Sra,
+        S_Srai,
+        S_Slli,
         S_Srli ,
         S_Slt ,
         S_Beq ,
@@ -56,15 +55,15 @@ architecture RTL of CPU_PC is
         S_Bltu,
         S_Bge,
         S_Bgeu,
-        S_Sw,     
-        S_Lw,      
+        S_Sw,
+        S_Lw,
         S_Jal,
-        S_Lb,      
-        S_Lbu,     
-        S_Lh,      
-        S_Lhu,     
-        S_Sb,      
-        S_Sh,     
+        S_Lb,
+        S_Lbu,
+        S_Lh,
+        S_Lhu,
+        S_Sb,
+        S_Sh,
         S_Jalr,
         S_charger_Mem,
         S_lecture_Mem,
@@ -82,9 +81,8 @@ architecture RTL of CPU_PC is
 
     signal state_d, state_q : State_type;
 
-    -- Les six CSR qui existent dans ce processeur (annexe F.3 du sujet).
-    -- Une instruction CSR qui en nomme un autre n'est pas implantée : elle
-    -- part en S_Error dès S_Decode, donc avant toute écriture (rd ou CSR).
+    -- Les six CSR de l'annexe F.3. En nommer un autre est une instruction non
+    -- implantée : S_Error dès S_Decode, avant toute écriture (rd ou CSR).
     function CSR_implemented (csr : unsigned(11 downto 0)) return boolean is
     begin
         return csr = x"300"     -- mstatus
@@ -110,9 +108,9 @@ begin
     FSM_comb : process (state_q, status, mem_busy)
     begin
         -- Valeurs par défaut de cmd à définir selon les préférences de chacun
-        cmd.ALU_op            <= ALU_minus;          
+        cmd.ALU_op            <= ALU_minus;
         cmd.LOGICAL_op        <= LOGICAL_and;
-        cmd.ALU_Y_sel         <= ALU_Y_rf_rs2;       
+        cmd.ALU_Y_sel         <= ALU_Y_rf_rs2;
         cmd.SHIFTER_op        <= SHIFT_ll;
         cmd.SHIFTER_Y_sel     <= SHIFTER_Y_rs2;
         cmd.RF_we             <= '0';
@@ -164,8 +162,8 @@ begin
                 cmd.IR_we <= '1';
                 if status.IT then
                     state_d <= S_IT;
-                else 
-                   state_d <= S_Decode;
+                else
+                    state_d <= S_Decode;
                 end if;
 
             when S_Decode =>
@@ -174,7 +172,7 @@ begin
                     cmd.PC_sel <= PC_from_pc;
                     cmd.PC_we <= '1';
                     state_d <= S_LUI;
-                elsif status.IR(6 downto 0) = "0010011" then    
+                elsif status.IR(6 downto 0) = "0010011" then
                     cmd.TO_PC_Y_sel <= TO_PC_Y_cst_x04;
                     cmd.PC_sel <= PC_from_pc;
                     cmd.PC_we <= '1';
@@ -203,7 +201,7 @@ begin
                     else
                         state_d <= S_Error;
                     end if;
-                elsif status.IR(6 downto 0) = "0110011" then     
+                elsif status.IR(6 downto 0) = "0110011" then
                     cmd.TO_PC_Y_sel <= TO_PC_Y_cst_x04;
                     cmd.PC_sel <= PC_from_pc;
                     cmd.PC_we <= '1';
@@ -233,7 +231,7 @@ begin
                         state_d <= S_Sra;
 
                     elsif status.IR(14 downto 12) = "010" and status.IR(31 downto 25) = "0000000" then
-                            state_d <= S_Slt;             -- SLT
+                        state_d <= S_Slt;              -- SLT
                     elsif status.IR(14 downto 12) = "011" and status.IR(31 downto 25) = "0000000" then
                         state_d <= S_Sltu;             -- SLTU
                     else
@@ -241,65 +239,65 @@ begin
                     end if;
                 elsif status.IR(6 downto 0) = "0010111" then     -- AUIPC
                     state_d <= S_Auipc;
-                
-                elsif status.IR(6 downto 0) = "1100011" then    
-                     
-                    if status.IR(14 downto 12) = "000" then      -- BEQ  
+
+                elsif status.IR(6 downto 0) = "1100011" then
+
+                    if status.IR(14 downto 12) = "000" then      -- BEQ
                         state_d <= S_Beq;
                     elsif status.IR(14 downto 12) = "001" then      -- BNE
-                        cmd.ALU_Y_sel <= ALU_Y_rf_rs2;    
+                        cmd.ALU_Y_sel <= ALU_Y_rf_rs2;
                         state_d <= S_Bne;
                     elsif status.IR(14 downto 12) = "100" then      -- BLT
-                        cmd.ALU_Y_sel <= ALU_Y_rf_rs2;    
+                        cmd.ALU_Y_sel <= ALU_Y_rf_rs2;
                         state_d <= S_Blt;
                     elsif status.IR(14 downto 12) = "101" then      -- BGE
-                        cmd.ALU_Y_sel <= ALU_Y_rf_rs2;    
+                        cmd.ALU_Y_sel <= ALU_Y_rf_rs2;
                         state_d <= S_Bge;
                     elsif status.IR(14 downto 12) = "110" then      -- BLTU
-                        cmd.ALU_Y_sel <= ALU_Y_rf_rs2;    
+                        cmd.ALU_Y_sel <= ALU_Y_rf_rs2;
                         state_d <= S_Bltu;
                     elsif status.IR(14 downto 12) = "111" then      -- BGEU
-                        cmd.ALU_Y_sel <= ALU_Y_rf_rs2;    
+                        cmd.ALU_Y_sel <= ALU_Y_rf_rs2;
                         state_d <= S_Bgeu;
                     else
                         -- funct3 = 010 et 011 : encodages réservés. Sans ce
-                        -- else, state_d gardait S_Decode => processeur bloqué
+                        -- else, state_d garderait S_Decode => processeur bloqué
                         state_d <= S_Error;
                     end if;
                 elsif status.IR(6 downto 0) = "0100011" then
                     cmd.TO_PC_Y_sel <= TO_PC_Y_cst_x04;
                     cmd.PC_sel <= PC_from_pc;
-                    cmd.PC_we <= '1';    
-                    if status.IR(14 downto 12) = "010" then      -- SW 
+                    cmd.PC_we <= '1';
+                    if status.IR(14 downto 12) = "010" then      -- SW
                         state_d <= S_Sw;
                     elsif status.IR(14 downto 12) = "000" then   -- SB
                         state_d <= S_Sb;
-                    elsif status.IR(14 downto 12) = "001" then   -- SH 
+                    elsif status.IR(14 downto 12) = "001" then   -- SH
                         state_d <= S_Sh;
                     else
                         state_d <= S_Error;
                     end if;
-                elsif status.IR(6 downto 0) = "0000011" then   
+                elsif status.IR(6 downto 0) = "0000011" then
                     cmd.TO_PC_Y_sel <= TO_PC_Y_cst_x04;
                     cmd.PC_sel <= PC_from_pc;
                     cmd.PC_we <= '1';
-                    if status.IR(14 downto 12) = "010" then      -- LW 
+                    if status.IR(14 downto 12) = "010" then      -- LW
                         state_d <= S_Lw;
                     elsif status.IR(14 downto 12) = "000" then   -- LB
                         state_d <= S_Lb;
-                    elsif status.IR(14 downto 12) = "100" then   -- LBU 
+                    elsif status.IR(14 downto 12) = "100" then   -- LBU
                         state_d <= S_Lbu;
-                    elsif status.IR(14 downto 12) = "001" then   -- LH 
+                    elsif status.IR(14 downto 12) = "001" then   -- LH
                         state_d <= S_Lh;
-                    elsif status.IR(14 downto 12) = "101" then   -- LHU 
+                    elsif status.IR(14 downto 12) = "101" then   -- LHU
                         state_d <= S_Lhu;
                     else
                         state_d <= S_Error;
                     end if;
-                elsif status.IR(6 downto 0) = "1101111" then    -- JAL 
+                elsif status.IR(6 downto 0) = "1101111" then    -- JAL
                     state_d <= S_Jal;
-                elsif status.IR(6 downto 0) = "1100111" and status.IR(14 downto 12) = "000" then       -- JALR 
-                        state_d <= S_Jalr; 
+                elsif status.IR(6 downto 0) = "1100111" and status.IR(14 downto 12) = "000" then       -- JALR
+                    state_d <= S_Jalr;
                 elsif status.IR(6 downto 0) = "0001111" then     -- MISC-MEM
                     if status.IR(14 downto 12) = "000" then      -- FENCE
                         -- Accès mémoire un par un, dans l'ordre du programme,
@@ -318,22 +316,16 @@ begin
                     cmd.PC_sel <= PC_from_pc;
                     cmd.PC_we <= '1';
                     if status.IR(14 downto 12) = "000" then
-                        -- funct3 = 000 : ecall, ebreak, wfi, mret, sret...
-                        -- ne diffèrent que par les autres champs. Seul le mot
-                        -- exact de mret est implanté, le reste part en erreur
-                        -- (§3.1 ; le processeur ne lève pas d'exception, §5.4)
+                        -- ecall, ebreak, wfi, sret... ne diffèrent de mret que
+                        -- par les autres champs : non implantés (§3.1, §5.4)
                         if status.IR = x"30200073" then          -- MRET
                             state_d <= S_Mret;
                         else
                             state_d <= S_Error;
                         end if;
                     elsif status.IR(14 downto 12) = "100" then   -- réservé
-                        -- (redondant : la liste blanche des CSR et le else final
-                        -- l'envoient déjà en erreur ; gardé pour la lisibilité)
                         state_d <= S_Error;
                     elsif not CSR_implemented(status.IR(31 downto 20)) then
-                        -- CSR inexistant : erreur dès le décodage, rien n'est
-                        -- écrit (avant, il lisait mepc et perdait l'écriture)
                         state_d <= S_Error;
                     elsif status.IR(14 downto 12) = "001" then   -- CSRRW
                         state_d <= S_Csrrw;
@@ -356,91 +348,91 @@ begin
 
             ---------- Instructions avec immediat de type U ----------
             when S_Lui =>
-                
+
                 cmd.PC_X_sel <= PC_X_cst_x00;
                 cmd.PC_Y_sel <= PC_Y_immU;
                 cmd.RF_we <= '1';
                 cmd.DATA_sel <= DATA_from_pc;
-                
+
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
-                
+
                 state_d <= S_Fetch;
 
             when S_Auipc =>
-                
-                cmd.PC_X_sel <= PC_X_pc;         
-                cmd.PC_Y_sel <= PC_Y_immU;  
-                cmd.RF_we <= '1';       
+
+                cmd.PC_X_sel <= PC_X_pc;
+                cmd.PC_Y_sel <= PC_Y_immU;
+                cmd.RF_we <= '1';
                 cmd.DATA_sel <= DATA_from_pc;
-              
+
 
                 cmd.TO_PC_Y_sel <= TO_PC_Y_cst_x04;
                 cmd.PC_sel <= PC_from_pc;
                 cmd.PC_we <= '1';
-              
+
                 state_d <= S_Pre_Fetch;
 
             ---------- Instructions arithmétiques et logiques ----------
             when S_Addi =>
-                
+
                 cmd.ALU_Y_sel <= ALU_Y_immI;
                 cmd.ALU_op <= ALU_plus;
                 cmd.DATA_sel <= DATA_from_alu;
                 cmd.RF_we <= '1';
-                
+
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
-                
+
                 state_d <= S_Fetch;
 
             when S_Add =>
-                
-                cmd.ALU_Y_sel <= ALU_Y_rf_rs2;      
-                cmd.ALU_op <= ALU_plus;          
-                cmd.DATA_sel <= DATA_from_alu;   
-                cmd.RF_we <= '1';               
-                
+
+                cmd.ALU_Y_sel <= ALU_Y_rf_rs2;
+                cmd.ALU_op <= ALU_plus;
+                cmd.DATA_sel <= DATA_from_alu;
+                cmd.RF_we <= '1';
+
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
-                
+
                 state_d <= S_Fetch;
 
             when S_Sub =>
-                
-                cmd.ALU_Y_sel <= ALU_Y_rf_rs2;     
-                cmd.ALU_op <= ALU_minus;         
-                cmd.DATA_sel <= DATA_from_alu;   
-                cmd.RF_we <= '1';              
-                
+
+                cmd.ALU_Y_sel <= ALU_Y_rf_rs2;
+                cmd.ALU_op <= ALU_minus;
+                cmd.DATA_sel <= DATA_from_alu;
+                cmd.RF_we <= '1';
+
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
-                
+
                 state_d <= S_Fetch;
 
             when S_Sll =>
-                
-                cmd.SHIFTER_op <= SHIFT_ll;      
+
+                cmd.SHIFTER_op <= SHIFT_ll;
                 cmd.SHIFTER_Y_sel <= SHIFTER_Y_rs2;
                 cmd.DATA_sel <= DATA_from_shifter;
-                cmd.RF_we <= '1';               
-                
+                cmd.RF_we <= '1';
+
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
-                
+
                 state_d <= S_Fetch;
 
             when S_Srl =>
-                
-                cmd.SHIFTER_op <= SHIFT_rl;      
+
+                cmd.SHIFTER_op <= SHIFT_rl;
                 cmd.SHIFTER_Y_sel <= SHIFTER_Y_rs2;
                 cmd.DATA_sel <= DATA_from_shifter;
-                cmd.RF_we <= '1';               
+                cmd.RF_we <= '1';
 
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
@@ -449,59 +441,59 @@ begin
                 state_d <= S_Fetch;
 
             when S_Sra =>
-                
-                cmd.SHIFTER_op <= SHIFT_ra;      
+
+                cmd.SHIFTER_op <= SHIFT_ra;
                 cmd.SHIFTER_Y_sel <= SHIFTER_Y_rs2;
                 cmd.DATA_sel <= DATA_from_shifter;
-                cmd.RF_we <= '1';               
-                
+                cmd.RF_we <= '1';
+
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
-                
+
                 state_d <= S_Fetch;
 
             when S_Slli =>
-                
-                cmd.SHIFTER_op <= SHIFT_ll;      
-                cmd.SHIFTER_Y_sel <= SHIFTER_Y_ir_sh;  
+
+                cmd.SHIFTER_op <= SHIFT_ll;
+                cmd.SHIFTER_Y_sel <= SHIFTER_Y_ir_sh;
                 cmd.DATA_sel <= DATA_from_shifter;
-                cmd.RF_we <= '1';               
-                
+                cmd.RF_we <= '1';
+
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
-                
+
                 state_d <= S_Fetch;
 
             when S_Srli =>
-                
-                cmd.SHIFTER_op <= SHIFT_rl;     
+
+                cmd.SHIFTER_op <= SHIFT_rl;
                 cmd.SHIFTER_Y_sel <= SHIFTER_Y_ir_sh;
                 cmd.DATA_sel <= DATA_from_shifter;
-                cmd.RF_we <= '1';               
-                
+                cmd.RF_we <= '1';
+
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
-               
+
                 state_d <= S_Fetch;
 
             when S_Srai =>
-                
-                cmd.SHIFTER_op <= SHIFT_ra;      
-                cmd.SHIFTER_Y_sel <= SHIFTER_Y_ir_sh;  
+
+                cmd.SHIFTER_op <= SHIFT_ra;
+                cmd.SHIFTER_Y_sel <= SHIFTER_Y_ir_sh;
                 cmd.DATA_sel <= DATA_from_shifter;
-                cmd.RF_we <= '1';              
-               
+                cmd.RF_we <= '1';
+
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
-                
+
                 state_d <= S_Fetch;
 
             when S_And =>
-                
+
                 cmd.ALU_Y_sel <= ALU_Y_rf_rs2;
                 cmd.LOGICAL_op <= LOGICAL_and;
                 cmd.DATA_sel <= DATA_from_logical;
@@ -512,7 +504,7 @@ begin
                 state_d <= S_Fetch;
 
             when S_Or =>
-                
+
                 cmd.ALU_Y_sel <= ALU_Y_rf_rs2;
                 cmd.LOGICAL_op <= LOGICAL_or;
                 cmd.DATA_sel <= DATA_from_logical;
@@ -523,29 +515,29 @@ begin
                 state_d <= S_Fetch;
 
             when S_Ori =>
-                
-                cmd.ALU_Y_sel <= ALU_Y_immI;     
-                cmd.LOGICAL_op <= LOGICAL_or;    
-                cmd.DATA_sel <= DATA_from_logical;   
-                cmd.RF_we <= '1';               
+
+                cmd.ALU_Y_sel <= ALU_Y_immI;
+                cmd.LOGICAL_op <= LOGICAL_or;
+                cmd.DATA_sel <= DATA_from_logical;
+                cmd.RF_we <= '1';
 
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
-                
+
                 state_d <= S_Fetch;
 
             when S_Andi =>
-                
-                cmd.ALU_Y_sel <= ALU_Y_immI;     
-                cmd.LOGICAL_op <= LOGICAL_and;   
-                cmd.DATA_sel <= DATA_from_logical;   
-                cmd.RF_we <= '1';               
-                
+
+                cmd.ALU_Y_sel <= ALU_Y_immI;
+                cmd.LOGICAL_op <= LOGICAL_and;
+                cmd.DATA_sel <= DATA_from_logical;
+                cmd.RF_we <= '1';
+
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
-                
+
                 state_d <= S_Fetch;
 
             when S_Xor =>
@@ -559,20 +551,20 @@ begin
                 state_d <= S_Fetch;
 
             when S_Xori =>
-                
-                cmd.ALU_Y_sel <= ALU_Y_immI;     
-                cmd.LOGICAL_op <= LOGICAL_xor;   
-                cmd.DATA_sel <= DATA_from_logical;   
-                cmd.RF_we <= '1';               
-               
+
+                cmd.ALU_Y_sel <= ALU_Y_immI;
+                cmd.LOGICAL_op <= LOGICAL_xor;
+                cmd.DATA_sel <= DATA_from_logical;
+                cmd.RF_we <= '1';
+
                 cmd.ADDR_sel <= ADDR_from_pc;
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
-                
+
                 state_d <= S_Fetch;
 
             when S_Slt =>
-                cmd.ALU_Y_sel <= ALU_Y_rf_rs2;                
+                cmd.ALU_Y_sel <= ALU_Y_rf_rs2;
 
                 cmd.DATA_sel <= DATA_from_slt;
                 cmd.RF_we <= '1';
@@ -580,9 +572,9 @@ begin
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
                 state_d <= S_Fetch;
-            
+
             when S_Sltu =>
-                cmd.ALU_Y_sel <= ALU_Y_rf_rs2;                
+                cmd.ALU_Y_sel <= ALU_Y_rf_rs2;
 
                 cmd.DATA_sel <= DATA_from_slt;
                 cmd.RF_we <= '1';
@@ -590,9 +582,9 @@ begin
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
                 state_d <= S_Fetch;
-            
+
             when S_Slti =>
-                cmd.ALU_Y_sel <= ALU_Y_immI;                
+                cmd.ALU_Y_sel <= ALU_Y_immI;
 
                 cmd.DATA_sel <= DATA_from_slt;
                 cmd.RF_we <= '1';
@@ -600,10 +592,10 @@ begin
                 cmd.mem_ce <= '1';
                 cmd.mem_we <= '0';
                 state_d <= S_Fetch;
-            
+
 
             when S_Sltiu =>
-                cmd.ALU_Y_sel <= ALU_Y_immI;                
+                cmd.ALU_Y_sel <= ALU_Y_immI;
 
                 cmd.DATA_sel <= DATA_from_slt;
                 cmd.RF_we <= '1';
@@ -672,7 +664,7 @@ begin
                     cmd.PC_we <= '1';
                 end if;
                 state_d <= S_Pre_Fetch;
-            
+
             when S_Bltu =>
                 if status.jcond then
                     cmd.TO_PC_Y_sel <= TO_PC_Y_immB;
@@ -684,10 +676,10 @@ begin
                     cmd.PC_we <= '1';
                 end if;
                 state_d <= S_Pre_Fetch;
-            
-        
+
+
             when S_Jal =>
-                
+
                 cmd.PC_X_sel <= PC_X_pc;
                 cmd.PC_Y_sel <= PC_Y_cst_x04;
                 cmd.DATA_sel <= DATA_from_pc;
@@ -698,20 +690,20 @@ begin
                 cmd.PC_we <= '1';
 
                 state_d <= S_Pre_Fetch;
-    
+
             when S_Jalr =>
-        
+
                 cmd.PC_X_sel <= PC_X_pc;
                 cmd.PC_Y_sel <= PC_Y_cst_x04;
                 cmd.DATA_sel <= DATA_from_pc;
                 cmd.RF_we <= '1';
                 cmd.ALU_Y_sel <= ALU_Y_immI;
                 cmd.ALU_op <= ALU_plus;
-                cmd.PC_sel <= PC_from_alu; 
+                cmd.PC_sel <= PC_from_alu;
                 cmd.PC_we <= '1';
 
                 state_d <= S_Pre_Fetch;
-    
+
             ---------- Instructions de chargement à partir de la mémoire ----------
             when S_Lw =>
                 cmd.AD_Y_sel <= AD_Y_immI;
@@ -784,8 +776,7 @@ begin
                 state_d <= S_ecriture_Mem;
 
             when S_ecriture_Mem =>
-                -- L'adresse (AD) et la donnée (rs2) restent sur le bus
-                -- pendant toute l'attente : mem_busy dépend de l'adresse.
+                -- Adresse sur le bus aussi pendant l'attente : mem_busy en dépend
                 cmd.ADDR_sel <= ADDR_from_ad;
                 if status.IR(14 downto 12) = "010" then      -- SW
                     cmd.RF_SIZE_sel <= RF_SIZE_word;
@@ -795,9 +786,7 @@ begin
                     cmd.RF_SIZE_sel <= RF_SIZE_half;
                 end if;
                 if mem_busy = '1' then
-                    -- L'esclave (FIFO d'écriture DDR pleine) ne peut pas
-                    -- prendre l'écriture : on attend, sans mem_ce/mem_we,
-                    -- sinon l'écriture serait perdue.
+                    -- FIFO d'écriture DDR pleine : l'écriture serait perdue
                     state_d <= S_ecriture_Mem;
                 else
                     cmd.mem_ce <= '1';
@@ -810,7 +799,7 @@ begin
                 cmd.cs.CSR_WRITE_mode <= WRITE_mode_simple;
                 cmd.cs.MEPC_sel <= MEPC_from_pc;
                 cmd.cs.CSR_we <= CSR_mepc;
-                cmd.cs.MSTATUS_mie_reset <= '1';   -- MIE <- 0
+                cmd.cs.MSTATUS_mie_reset <= '1';
                 cmd.PC_sel <= PC_mtvec;
                 cmd.PC_we <= '1';
                 state_d <= S_Pre_Fetch;
@@ -818,7 +807,7 @@ begin
             when S_Csrrw =>
                 cmd.cs.TO_CSR_sel <= TO_CSR_from_rs1;
                 cmd.cs.CSR_WRITE_mode <= WRITE_mode_simple;
-                cmd.cs.CSR_we <= CSR_none; 
+                cmd.cs.CSR_we <= CSR_none;
                 if status.IR(11 downto 7) /= "00000" then
                     cmd.DATA_sel <= DATA_from_csr;
                     cmd.RF_we <= '1';
@@ -847,7 +836,6 @@ begin
                 cmd.cs.TO_CSR_sel <= TO_CSR_from_rs1;
                 cmd.cs.CSR_WRITE_mode <= WRITE_mode_set;
                 cmd.cs.CSR_we <= CSR_none;
-                -- Lecture : selection du CSR toujours, recopie vers rd si rd /= x0
                 if status.IR(11 downto 7) /= "00000" then
                     cmd.DATA_sel <= DATA_from_csr;
                     cmd.RF_we <= '1';
@@ -865,7 +853,7 @@ begin
                 elsif status.IR(31 downto 20) = x"344" then
                     cmd.cs.CSR_sel <= CSR_from_mip;
                 end if;
-                -- Ecriture : sautee uniquement si rs1 = x0 (spec RISC-V), pas rd
+                -- rs1 = x0 : pas d'écriture du CSR (spec RISC-V)
                 if status.IR(19 downto 15) /= "00000" then
                     if status.IR(31 downto 20) = x"300" then
                         cmd.cs.CSR_we <= CSR_mstatus;
@@ -884,7 +872,6 @@ begin
                 cmd.cs.TO_CSR_sel <= TO_CSR_from_rs1;
                 cmd.cs.CSR_WRITE_mode <= WRITE_mode_clear;
                 cmd.cs.CSR_we <= CSR_none;
-                -- Lecture : selection du CSR toujours, recopie vers rd si rd /= x0
                 if status.IR(11 downto 7) /= "00000" then
                     cmd.DATA_sel <= DATA_from_csr;
                     cmd.RF_we <= '1';
@@ -902,7 +889,7 @@ begin
                 elsif status.IR(31 downto 20) = x"344" then
                     cmd.cs.CSR_sel <= CSR_from_mip;
                 end if;
-                -- Ecriture : sautee uniquement si rs1 = x0 (spec RISC-V), pas rd
+                -- rs1 = x0 : pas d'écriture du CSR (spec RISC-V)
                 if status.IR(19 downto 15) /= "00000" then
                     if status.IR(31 downto 20) = x"300" then
                         cmd.cs.CSR_we <= CSR_mstatus;
@@ -950,7 +937,6 @@ begin
                 cmd.cs.TO_CSR_sel <= TO_CSR_from_imm;
                 cmd.cs.CSR_WRITE_mode <= WRITE_mode_set;
                 cmd.cs.CSR_we <= CSR_none;
-                -- Lecture : selection du CSR toujours, recopie vers rd si rd /= x0
                 if status.IR(11 downto 7) /= "00000" then
                     cmd.DATA_sel <= DATA_from_csr;
                     cmd.RF_we <= '1';
@@ -968,7 +954,7 @@ begin
                 elsif status.IR(31 downto 20) = x"344" then
                     cmd.cs.CSR_sel <= CSR_from_mip;
                 end if;
-                -- Ecriture : sautee uniquement si uimm = 0 (spec RISC-V), pas rd
+                -- uimm = 0 : pas d'écriture du CSR (spec RISC-V)
                 if status.IR(19 downto 15) /= "00000" then
                     if status.IR(31 downto 20) = x"300" then
                         cmd.cs.CSR_we <= CSR_mstatus;
@@ -987,7 +973,6 @@ begin
                 cmd.cs.TO_CSR_sel <= TO_CSR_from_imm;
                 cmd.cs.CSR_WRITE_mode <= WRITE_mode_clear;
                 cmd.cs.CSR_we <= CSR_none;
-                -- Lecture : selection du CSR toujours, recopie vers rd si rd /= x0
                 if status.IR(11 downto 7) /= "00000" then
                     cmd.DATA_sel <= DATA_from_csr;
                     cmd.RF_we <= '1';
@@ -1005,7 +990,7 @@ begin
                 elsif status.IR(31 downto 20) = x"344" then
                     cmd.cs.CSR_sel <= CSR_from_mip;
                 end if;
-                -- Ecriture : sautee uniquement si uimm = 0 (spec RISC-V), pas rd
+                -- uimm = 0 : pas d'écriture du CSR (spec RISC-V)
                 if status.IR(19 downto 15) /= "00000" then
                     if status.IR(31 downto 20) = x"300" then
                         cmd.cs.CSR_we <= CSR_mstatus;
@@ -1021,7 +1006,7 @@ begin
                 state_d <= S_Pre_Fetch;
 
             when S_Mret =>
-                cmd.cs.MSTATUS_mie_set <= '1';     -- MIE <- 1 (course annex F.4)
+                cmd.cs.MSTATUS_mie_set <= '1';     -- MIE <- 1 (annexe F.4)
                 cmd.PC_sel <= PC_from_mepc;
                 cmd.PC_we <= '1';
                 state_d <= S_Pre_Fetch;

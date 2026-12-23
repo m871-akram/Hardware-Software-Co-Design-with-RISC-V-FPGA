@@ -387,15 +387,12 @@ begin
             ce     => bus_ce(2)
         );
 
-    -- DDR-like test device (slave 3) --------------------------------------
-    -- Stands in for the DDR store path of PROC.vhd (PS_Link / PROC_AXI) to
-    -- test the CPU's store back-pressure (mem_busy), e.g. ddr_stall.s.
-    -- After each store it takes, the device is busy for a few cycles, like
-    -- PROC_AXI's store FIFO when it is full; a store offered while it is
-    -- busy is LOST (as it would be in hardware) and counted in DROPS.
-    -- As in PROC.vhd, mem_busy is the device's busy, only for addresses of
-    -- the device (stores elsewhere never wait); the CPU must ignore it for
-    -- loads.
+    -- DDR-like test device (slave 3): stands in for PROC.vhd's DDR store path
+    -- (PS_Link / PROC_AXI) to test the CPU's store back-pressure (mem_busy).
+    -- After each store it takes, it is busy for a few cycles, like PROC_AXI's store
+    -- FIFO when full; a store offered while busy is lost, as in hardware, and counted
+    -- in DROPS. mem_busy covers only this device's addresses, as in PROC.vhd; the CPU
+    -- must ignore it for loads.
     --   0x8000_0000-07FF  W  store sink: each store taken is logged in order
     --   0x8000_0800       R  COUNT: stores taken
     --   0x8000_0804       R  DROPS: stores offered while busy (lost)
@@ -436,9 +433,8 @@ begin
                     busy_cnt := busy_cnt - 1;
                 end if;
                 if bus_ce(3) = '1' and bus_we(3) = '1' then
-                    -- store
                     if was_busy then
-                        n_drop := n_drop + 1;           -- lost: offered while busy
+                        n_drop := n_drop + 1;
                     elsif off < 16#800# then
                         if n_st < 64 then
                             log_data(n_st) := mem_dataout;

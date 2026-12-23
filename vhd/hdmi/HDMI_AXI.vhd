@@ -323,25 +323,17 @@ begin
 
 		  -- La FIFO est de taille 64 bit, on récupère donc 2 pixels à la fois.
 		  --
-		  -- The FIFO (fifo_generator, config/ps_link.tcl) is a STANDARD FIFO, not
-		  -- first-word-fall-through: fifo_dout only shows a word the cycle AFTER
-		  -- fifo_rd_en.  HDMI_PO needs the opposite ("show-ahead"): the current pixel
-		  -- must already be on r/g/b when it raises ack.  So we read one word in
-		  -- advance (prefetch), keep it in fifo_dout while its 2 pixels are shown, and
-		  -- read the next word on the same cycle the second pixel is taken.
-		  -- Word layout (AXI is little-endian): bits 31..0 = even pixel, bits 63..32 =
-		  -- odd pixel.  valid = a pixel is really there; on an empty FIFO valid drops
-		  -- and nothing is consumed, so no pixel is ever lost or shown twice.
-		  -- (Before: reading on ack with odd = '0' showed a stale half-word first, so
-		  -- the whole picture slipped one pixel to the right.)
+		  -- fifo_generator is a standard FIFO (config/ps_link.tcl): fifo_dout shows a
+		  -- word the cycle after fifo_rd_en, but HDMI_PO needs the pixel on r/g/b when
+		  -- it raises ack. So one word is read ahead, and the next one on the cycle its
+		  -- second pixel is taken. When the FIFO runs dry, valid drops and nothing is
+		  -- consumed: no pixel is lost or shown twice.
+		  -- AXI is little-endian: bits 31..0 are the even pixel, 63..32 the odd one.
 		  pixel <= fifo_dout(31 downto 0) when odd = '0' else fifo_dout(63 downto 32);
 
-		  -- Only reset_mem: it is on pixel_clk (it comes from HDMI_simple) and it
-		  -- is the FIFO's own reset, so the prefetch state is cleared exactly when
-		  -- the FIFO is emptied. s00_axi_aresetn is on the AXI clock: using it here
-		  -- was an unsynchronized clock crossing. It is never low on its own
-		  -- anyway: PROC drives PS_Link's axi_rst (aresetn = not axi_rst) and
-		  -- HDMI_simple's rst from the same rst_axi, and reset_mem follows rst.
+		  -- reset_mem, not s00_axi_aresetn: it is on pixel_clk, and it also empties the
+		  -- FIFO, so the word read ahead goes with it. s00_axi_aresetn is on the AXI
+		  -- clock and is never low alone: PROC drives both resets from rst_axi.
 		  pix_rst <= reset_mem;
 		  take <= ack and word_ok;
 		  rd_en <= '1' when pix_rst = '0' and fifo_empty = '0'
@@ -350,7 +342,7 @@ begin
 		  process (pixel_clk)
 		  begin
 					 if rising_edge(pixel_clk) then
-								if pix_rst = '1' then     -- (the FIFO is emptied too: forget the prefetched word)
+								if pix_rst = '1' then
 										  odd <= '0';
 										  word_ok <= '0';
 								else
@@ -358,9 +350,9 @@ begin
 													 odd <= not odd;
 										  end if;
 										  if rd_en = '1' then
-													 word_ok <= '1';     -- a new word is in fifo_dout from the next cycle
+													 word_ok <= '1';
 										  elsif take = '1' and odd = '1' then
-													 word_ok <= '0';     -- both pixels shown, nothing to refill with
+													 word_ok <= '0';
 										  end if;
 								end if;
 

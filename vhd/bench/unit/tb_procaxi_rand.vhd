@@ -1,35 +1,12 @@
 -- deps: vhd/axi/PROC_AXI.vhd vhd/bench/unit/axi_wr_slave_model.vhd
--- =============================================================================
--- tb_procaxi_rand.vhd -- randomized self-checking bench of vhd/axi/PROC_AXI.vhd
--- (the CPU -> DDR framebuffer store path).
---
--- Nine scenarios run side by side, each with its own PROC_AXI, its own CPU
--- model and its own AXI slave model (axi_wr_slave_model.vhd: random READY,
--- random B latency, protocol checks). The CPU model behaves like the CPU's
--- S_ecriture_Mem state: a store is offered only while busy = '0'
--- (we = pending and not busy), and waits otherwise.
---
--- Each scenario must give, for its 60 stores:
---   * every store written exactly once, in order, at BASE + addr, with its data
---     (the stream of writes seen by the slave is compared with the stream of
---     stores the CPU model issued), and the final memory holds every store;
---   * exactly one AW, one W and one B handshake per store, even after a long
---     quiet period (the old master kept rewriting the last store);
---   * no AXI protocol violation and every PROC_AXI requirement met (single
---     4-byte INCR beat, WSTRB = 1111, BREADY held high, read channel idle,
---     at most 8 writes in flight): see axi_wr_slave_model.vhd.
--- Scenarios 5 and 7 must also drive the store FIFO full (busy seen) and
--- scenario 5 checks the exact depth: 17 stores fit before busy (16 FIFO
--- entries + 1 in the output stage) when the slave accepts nothing.
--- Scenario 7 must reach the bound of 8 writes in flight.
---
--- The sticky BRESP error flag (bresp_error inside PROC_AXI) has no port; it is
--- reported by PROC_AXI itself in simulation (scenario 8 triggers it).
--- =============================================================================
-
--- ----------------------------------------------------------------------------
--- One scenario: PROC_AXI + CPU model + AXI slave model + checks
--- ----------------------------------------------------------------------------
+-- Randomized bench of PROC_AXI, the CPU -> DDR store path. Nine scenarios run side by
+-- side, each with its own PROC_AXI, AXI slave model and CPU model (like
+-- S_ecriture_Mem, it offers a store only while busy = '0'). Every store must be
+-- written once, in order, and nothing more in a long quiet period afterwards.
+-- Scenario 5 also checks the depth: 17 stores fit before busy, 16 in the FIFO and 1
+-- in the output stage. Scenario 7 must reach the bound of 8 writes in flight.
+-- Scenario 8 sets bresp_error, which has no port: PROC_AXI's simulation checks
+-- watch it.
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -99,21 +76,6 @@ architecture bench of procaxi_scenario is
 
     -- stream check results
     signal seq_ok, seq_bad, seq_extra : natural := 0;
-
-    function hex (v : std_logic_vector) return string is
-        constant H : string(1 to 16) := "0123456789ABCDEF";
-        variable s : string(1 to v'length / 4);
-        variable n : std_logic_vector(v'length - 1 downto 0) := v;
-    begin
-        for i in s'range loop
-            if is_x(n(n'left - 4 * (i - 1) downto n'left - 4 * (i - 1) - 3)) then
-                s(i) := 'X';
-            else
-                s(i) := H(1 + to_integer(unsigned(n(n'left - 4 * (i - 1) downto n'left - 4 * (i - 1) - 3))));
-            end if;
-        end loop;
-        return s;
-    end function;
 begin
     clk <= not clk after 5 ns;
     aresetn <= not rst;
@@ -229,16 +191,16 @@ begin
                         seq_bad <= seq_bad + 1;
                         if seq_bad < 3 then
                             report "scenario " & integer'image(ID) & ": write " & integer'image(k) &
-                                   " is " & hex(wr_addr) & " <- " & hex(wr_data) &
-                                   ", expected store " & hex(st_addr(k)) & " <- " & hex(st_data(k))
+                                   " is " & to_hstring(wr_addr) & " <- " & to_hstring(wr_data) &
+                                   ", expected store " & to_hstring(st_addr(k)) & " <- " & to_hstring(st_data(k))
                                 severity warning;
                         end if;
                     end if;
                 else
                     seq_extra <= seq_extra + 1;
                     if seq_extra < 3 then
-                        report "scenario " & integer'image(ID) & ": extra write " & hex(wr_addr) &
-                               " <- " & hex(wr_data) & " (no store left to match)" severity warning;
+                        report "scenario " & integer'image(ID) & ": extra write " & to_hstring(wr_addr) &
+                               " <- " & to_hstring(wr_data) & " (no store left to match)" severity warning;
                     end if;
                 end if;
                 k := k + 1;
@@ -311,8 +273,8 @@ begin
             good := good and n_berr > 0;
         end if;
 
-        report "scenario " & integer'image(ID) &
-               ": PA=" & integer'image(PA) & " PW=" & integer'image(PW) &
+        assert good report "scenario " & integer'image(ID) &
+               " FAILED: PA=" & integer'image(PA) & " PW=" & integer'image(PW) &
                " B=" & integer'image(BMIN) & ".." & integer'image(BMAX) &
                " gap=" & integer'image(GMIN) & ".." & integer'image(GMAX) &
                " stall=" & integer'image(STALL_LEN) &
@@ -328,18 +290,14 @@ begin
                " max_in_flight=" & integer'image(max_out_seen) &
                " busy_seen=" & boolean'image(busy_seen) &
                " stores_before_first_busy=" & integer'image(first_full_n) &
-               " cpu_stall_cycles=" & integer'image(stall_cycles) &
-               " => " & boolean'image(good);
-        assert good report "scenario " & integer'image(ID) & " FAILED" severity error;
+               " cpu_stall_cycles=" & integer'image(stall_cycles)
+            severity error;
         pass <= good;
         done <= true;
         wait;
     end process ctrl;
 end architecture bench;
 
--- ----------------------------------------------------------------------------
--- Top: all scenarios in parallel
--- ----------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 
