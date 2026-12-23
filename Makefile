@@ -96,7 +96,7 @@ realclean:
 	@$(MAKE) -s -f $(SYNTHESIS_MK) realclean
 	@$(MAKE) -s -f $(SIMULATION_MK) realclean
 
-## --- GHDL simulation targets ---
+## GHDL simulation
 
 # Same toolchain as config/compile_RISCV.mk (TOOLCHAIN_DIR from directory.mk)
 CC_SIM      := $(TOOLCHAIN_DIR)/riscv64-unknown-elf-gcc
@@ -117,10 +117,7 @@ LDFLAGS_SIM := -nostartfiles -nodefaultlibs \
 # Compile Space Invaders for GHDL simulation (320x240, fast timer, no libfemto)
 compile_invaders_sim: mem/invaders_sim.mem
 
-# make only compares file dates, so the files that set the flags and the
-# toolchain (this Makefile, directory.mk, local.mk) and the tools that shape
-# the output (linker script, objtomem.awk) are prerequisites too: changing
-# one of them rebuilds, like BUILD_DEPS in config/compile_RISCV.mk.
+# The last line is this program's BUILD_DEPS (see config/compile_RISCV.mk)
 mem/invaders_sim.elf: program/invaders/invaders.c program/invaders/invaders.h \
                       program/invaders/cep_platform.h config/invaders_sim.ld \
                       Makefile config/directory.mk $(wildcard config/local.mk)
@@ -134,8 +131,7 @@ mem/invaders_sim.mem: mem/invaders_sim.elf $(OBTOMEM)
 	    | awk -f $(OBTOMEM) > $@
 	@echo "Generated $@ (size: $$(wc -l < $@) lines)"
 
-# Print a make variable, e.g. `make -s --no-print-directory print-TMP_DIR`
-# (used by scripts/run_autotest.sh so it uses the same cache as make).
+# Print a make variable (scripts/run_autotest.sh asks for SIM_DIR)
 print-%:
 	@echo '$($*)'
 
@@ -159,6 +155,6 @@ help:
 	@echo "  SEQUENCE=<seq>  Définit une séquence de tests pour autotest."
 	@echo ""
 	@echo "Exemples:"
-	@echo "make simulation PROG=counter TIME=1000ns"
-	@echo "make autotest SEQUENCE=program/sequence_test0"
+	@echo "make simulation PROG=compteur TIME=1000ns"
+	@echo "make autotest SEQUENCE=program/sequence_tag"
 	@echo ""

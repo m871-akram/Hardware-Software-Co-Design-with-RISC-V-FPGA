@@ -11,12 +11,9 @@
 #  1064 78563412 cacaefbe adde0000 00000000  xV4.............
 #  1074 00000000 0000                        ......
 #
-# Each data line is: a space, the address, a space, then 1 to 4 groups of
-# hex bytes separated by ONE space (the last group of a section may hold
-# 2, 4 or 6 digits), then at least TWO spaces and the ASCII column.
-# The ASCII column is not data, but it can contain words that look like hex
-# ("10", "face", "12345678"), so it must be cut off before parsing: the hex
-# area ends at the first double space.
+# The ASCII column can hold words that look like hex ("10", "face"), so it is cut
+# off before parsing, at the first double space. Only the last group of a section
+# may be short (2, 4 or 6 digits).
 #
 # Output, per section: "@<word address>", one 32-bit word per line, then the
 # FFFFFFFF end marker that the memory loaders expect.
@@ -53,7 +50,6 @@ function writemem(addr, section,    i) {
 }
 
 BEGIN {
-    # Anchored: exactly 8 hex digits, nothing before or after
     HEX8 = "^[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$"
 }
 
@@ -78,7 +74,6 @@ BEGIN {
 in_section && /^[ \t]+[0-9a-f]+[ \t]/ {
     addr = hex2int($1)
     if (first_line) {
-        # Section start must be word aligned: the .mem holds whole words
         if (addr % 4 != 0) {
             fail(sprintf("section starts at 0x%x, not a multiple of 4", addr))
         }
@@ -90,8 +85,6 @@ in_section && /^[ \t]+[0-9a-f]+[ \t]/ {
         fail(sprintf("unexpected address 0x%x (expected 0x%x)", addr, next_addr))
     }
 
-    # Keep only the hex area: drop the address, then cut at the first
-    # double space, where the ASCII column begins
     hex = $0
     sub(/^[ \t]+[0-9a-f]+ /, "", hex)
     cut = index(hex, "  ")
@@ -106,7 +99,6 @@ in_section && /^[ \t]+[0-9a-f]+[ \t]/ {
     for (i = 1; i <= n; i++) {
         v = word[i]
         if (v !~ HEX8) {
-            # Only the last word of a section may be short: 2, 4 or 6 digits
             if (i < n || v !~ /^[0-9a-f]+$/ || length(v) % 2 != 0 || length(v) > 8) {
                 fail("bad hex word '" v "'")
             }
@@ -124,10 +116,8 @@ END {
     if (failed) {
         exit 1
     }
-    # No section at all: empty or foreign input, typically an objdump that
-    # failed. In "objdump ... | awk -f objtomem.awk > x.mem" the pipeline's
-    # status is awk's (no pipefail), so awk must fail here, otherwise make
-    # keeps an empty .mem as if the build had worked.
+    # objdump failed: the pipeline's status is awk's, so awk must fail too, or
+    # make keeps an empty .mem as if the build had worked
     if (!seen_section) {
         print("objtomem.awk: no section found in objdump output") > "/dev/stderr"
         exit 1

@@ -1,8 +1,5 @@
-# CI: on every push and pull request, build every test program with the
-# RISC-V toolchain and simulate the CPU with GHDL, from a fresh cache; then
-# two quick checks (the mutation table, the game logic on the host).
-# Any failing test or unit bench fails the job; the logs are kept as an
-# artifact named "test-logs" on the run's page.
+# On every push and pull request: the autotests and unit benches on GHDL, then two
+# quick checks (mutation table, game logic). The logs are the artifact "test-logs".
 name: CI
 
 on:
@@ -21,9 +18,6 @@ jobs:
       run:
         # "bash -eo pipefail": a failure inside "cmd | tee log" fails the step
         shell: bash
-    env:
-      # Toolchain from the Ubuntu packages: /usr/bin/riscv64-unknown-elf-*
-      RVDIR: /usr
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -34,39 +28,33 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
 
-      # The llvm backend builds executables, as GHDL does on macOS (Homebrew).
-      # scripts/run_autotest.sh and run_unit_tests.sh also work with mcode.
-      # GHDL v6.1.0 ships builds for Ubuntu 24.04 and 26.04: when
-      # ubuntu-latest moves to a newer Ubuntu, move to a GHDL release
-      # that has a build for it.
+      # v6.1.0 has builds for Ubuntu 24.04 and 26.04 only: when ubuntu-latest moves
+      # to a newer one, take a GHDL release built for it
       - name: Install GHDL
         uses: ghdl/setup-ghdl@v1
         with:
           version: v6.1.0
           backend: llvm
 
-      - name: Show tool versions, set up a fresh cache
+      - name: Show tool versions, choose the cache and log folders
         id: setup
         run: |
           ghdl --version
           riscv64-unknown-elf-gcc --version
           make --version
-          # Private cache and log folders, outside the checkout
           echo "CEP_TMP_DIR=$RUNNER_TEMP/.CEPcache" >> "$GITHUB_ENV"
           echo "LOG_DIR=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
-          rm -rf "$RUNNER_TEMP/.CEPcache"
-          mkdir -p "$RUNNER_TEMP/logs"
+          mkdir -p "$RUNNER_TEMP/logs/unit"
 
       - name: Autotests (program/sequence_tag and program/sequence_tag_local)
         run: bash scripts/run_autotest.sh 2>&1 | tee "$LOG_DIR/autotest.log"
 
+      # the next steps also run when a test failed, so that one run reports them all
       - name: Unit benches (vhd/bench/unit)
-        # also runs when the autotests failed, so one run reports both
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/run_unit_tests.sh 2>&1 | tee "$LOG_DIR/unit_tests.log"
 
       - name: Mutation table still matches the VHDL
-        # seconds: each mutant of scripts/mutation/mutate.py must apply exactly once
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: python3 scripts/mutation/mutate.py --check
 
@@ -74,22 +62,12 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash scripts/invaders_host/run.sh
 
+      # per test: inputs, expected and obtained x31 values (.test), verdict (.res)
       - name: Collect per-test results
-        if: always()
+        if: ${{ always() && steps.setup.outcome == 'success' }}
         run: |
-          CEP_TMP_DIR=${CEP_TMP_DIR:-$RUNNER_TEMP/.CEPcache}
-          LOG_DIR=${LOG_DIR:-$RUNNER_TEMP/logs}
-          # Expected/obtained x31 values (.test), verdict (.res) and inputs
-          for d in "$CEP_TMP_DIR"/sim/*/; do
-            [ -d "$d" ] || continue
-            mkdir -p "$LOG_DIR/autotest/$(basename "$d")"
-            cp "$d"test_default.* "$LOG_DIR/autotest/$(basename "$d")/" 2>/dev/null || true
-          done
-          for f in ghdl_work/unit/*/*.log; do
-            [ -f "$f" ] || continue
-            mkdir -p "$LOG_DIR/unit"
-            cp "$f" "$LOG_DIR/unit/"
-          done
+          cp -r "$CEP_TMP_DIR/sim" "$LOG_DIR/autotest" || true
+          cp ghdl_work/unit/*/*.log "$LOG_DIR/unit/" || true
 
       - name: Upload logs
         if: always()

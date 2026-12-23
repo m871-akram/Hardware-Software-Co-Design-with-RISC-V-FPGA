@@ -1,7 +1,5 @@
 
-# Machine-specific settings (toolchain and libfemto paths, ...) live in the
-# untracked file config/local.mk, so personal paths never get committed.
-# See config/local.mk.example.
+# Paths of this machine, not in git (see config/local.mk.example)
 -include config/local.mk
 
 VHD_DIR := vhd
@@ -13,29 +11,22 @@ SRC_DIR := program
 USR_DIR := $(shell echo $$USER)/.CEPcache
 
 ifneq ($(strip $(CEP_TMP_DIR)),)
-  # Explicit cache location: lets several checkouts run tests side by side
-  # without overwriting each other's simulation files. Use a folder that holds
-  # nothing but the cache: `make clean` deletes the build's folders in it. A
-  # blank value means the default below.
+  # Explicit cache folder, so that several checkouts can run tests side by side.
+  # `make clean` deletes the build's folders in it.
   TMP_DIR := $(strip $(CEP_TMP_DIR))
   ifneq ($(words $(TMP_DIR)),1)
     $(error CEP_TMP_DIR must not contain spaces: make would split it into several paths)
   endif
-  # CURDIR is already the physical path; realpath gives nothing for a folder
-  # that does not exist yet, which is then never the repository.
   ifeq ($(realpath $(TMP_DIR)),$(CURDIR))
     $(error CEP_TMP_DIR is the repository itself: pick a folder used only for the cache)
   endif
 else
+  TMP_DIR := /tmp/$(USR_DIR)
   ifneq ($(wildcard /scratch), )
-    # Only use /scratch if the user slot is a directory (not a stale file)
+    # /scratch/$USER can also be a stale file
     ifeq ($(shell test -d /scratch/$$USER -o ! -e /scratch/$$USER && echo ok), ok)
       TMP_DIR := /scratch/$(USR_DIR)
-    else
-      TMP_DIR := /tmp/$(USR_DIR)
     endif
-  else
-    TMP_DIR := /tmp/$(USR_DIR)
   endif
 endif
 
@@ -71,17 +62,13 @@ DIR += $(MEM_DIR)
 $(TMP_DIR):
 	@mkdir -p $@
 
-# The links are targets of their own, so a build makes a link again when it
-# is missing (a clean removed it but kept the folder) or dangling (the
-# checkout that made it has moved); a real folder is never replaced. -n (not
-# GNU-only -T) so that BSD ln on macOS accepts it too.
+# Targets of their own, so that a build restores a link that is missing or that
+# dangles because its checkout moved. BSD ln (macOS) has -n but not GNU's -T.
 CACHE_LINKS := $(TMP_DIR)/$(VHD_DIR) $(TMP_DIR)/$(CFG_DIR)
 $(CACHE_LINKS): | $(TMP_DIR)
 	@-if [ -L $@ ] || [ ! -e $@ ]; then ln -s -n -f $(abspath $(notdir $@)) $@; fi
 
-# The link at the repository root always has the git-ignored name .CEPcache,
-# whatever CEP_TMP_DIR is. Only a missing or dangling link is (re)made, never
-# over a real folder; no link at all if the cache folder is ./.CEPcache.
+# Always named .CEPcache, the name .gitignore knows, whatever CEP_TMP_DIR is
 ifneq ($(abspath $(TMP_DIR)),$(CURDIR)/.CEPcache)
 ROOT_LINK := .CEPcache
 $(ROOT_LINK): | $(TMP_DIR)

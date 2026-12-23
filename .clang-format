@@ -1,0 +1,9 @@
+BasedOnStyle: LLVM
+IndentWidth: 3
+ColumnLimit: 100
+BreakBeforeBraces: Linux
+AllowShortFunctionsOnASingleLine: None
+AlignArrayOfStructures: Right
+AlignConsecutiveMacros: Consecutive
+Cpp11BracedListStyle: false
+SortIncludes: Never
