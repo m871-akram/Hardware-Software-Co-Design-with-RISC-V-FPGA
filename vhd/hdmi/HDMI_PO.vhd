@@ -54,9 +54,6 @@ architecture po of HDMI_PO is
 	-- ECC 0..3 = subpackets 0..3, ECC 4 = header.
 	signal avi_pb0_c, avi_pb0_q : avi_byte;
 	signal avi_ecc_c, avi_ecc_q : avi_byte_vector(4 downto 0);
-	signal subpacket_0_bch : avi_byte; -- Pour envoyer l'AVI, on voit le répartir dans des sous paquets.
-	signal subpacket_1_bch : avi_byte;
-	signal subpacket_2_bch : avi_byte;
 	
 	-- Signaux intermédiaires pour le T.M.D.S
 	signal video_d : video_signal_vector(2 downto 0);	

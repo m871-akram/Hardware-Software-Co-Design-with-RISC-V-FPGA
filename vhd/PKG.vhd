@@ -230,41 +230,6 @@ package PKG is
             we   : in  std_logic
         );
     end component;
-
-
-    -- RAM 16 bits Dual Port
-    component RAM16DP
-        generic (
-            -- Memory configuration
-            MEMORY_SIZE : positive := 16#1000#;
-
-            -- Memory initialization
-            FILE_NAME   : string   := "none"
-        );
-        port (
-            -- Clock/Reset
-            clkA  : in  std_logic;
-            rstA  : in  std_logic;
-            clkB  : in  std_logic;
-            rstB  : in  std_logic;
-
-            -- Port A: Memory slave interface
-            addrA : in  waddr;
-            doA   : out w16;
-            diA   : in  w16;
-            ceA   : in  std_logic;
-            weA   : in  std_logic;
-
-            -- Port B: Memory slave interface
-            addrB : in  waddr;
-            doB   : out w16;
-            diB   : in  w16;
-            ceB   : in  std_logic;
-            weB   : in  std_logic
-        );
-    end component;
-
-
     component IP_ITPush
         port (
             -- Clock/Reset

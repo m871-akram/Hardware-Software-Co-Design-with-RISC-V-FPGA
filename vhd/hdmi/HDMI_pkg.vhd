@@ -287,15 +287,6 @@ package HDMI_pkg is
 		);
 	end component ClockGenApprox;
 
-	component GeneRGB is
-		port(
-			x : in signed(12 downto 0);
-			y : in signed(12 downto 0);
-			r : out video_signal;
-			g : out video_signal;
-			b : out video_signal
-		);
-	end component GeneRGB;
 	component VIC_Interpreter is
 		port (
 			VIC : in std_logic_vector(6 downto 0);

@@ -141,12 +141,7 @@ signal mst_exec_state : state := IDLE;
 
 	-- AXI4FULL signals
 	-- AXI4 internal temp signals
-signal axi_awaddr	: std_logic_vector(C_M_AXI_ADDR_WIDTH-1 downto 0);
-signal axi_awvalid	: std_logic;
 signal axi_wdata	: std_logic_vector(C_M_AXI_DATA_WIDTH-1 downto 0);
-signal axi_wlast	: std_logic;
-signal axi_wvalid	: std_logic;
-signal axi_bready	: std_logic;
 signal axi_araddr	: std_logic_vector(C_M_AXI_ADDR_WIDTH-1 downto 0);
 signal axi_arvalid	: std_logic;
 signal axi_rready	: std_logic;

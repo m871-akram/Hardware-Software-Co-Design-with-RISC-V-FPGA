@@ -49,7 +49,6 @@ architecture structural of HDMI_simple is
 	signal channel : std_logic_vector(2 downto 0);
 	signal rst_controller : std_logic;
 	signal inter_ack : std_logic;
-	signal debug_controller : std_logic_vector(3 downto 0);
 
 	signal rst_async : std_logic;
 	signal rst_meta : std_logic := '1';

@@ -34,7 +34,6 @@ end entity;
 architecture simple of HDMI_Controller is
 	signal cmd : HDMI_PO_cmd;
 	signal status : HDMI_PO_status;
-	signal data_pos : integer;
 
 	signal ack_s : std_logic;
 begin

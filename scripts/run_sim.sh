@@ -29,9 +29,8 @@ FLAGS="--std=08 --work=work --workdir=$WD/work -P$WD/unisim -P$WD/xpm"
 for f in PKG CPU_PO CPU_CSR CPU_CND CPU_PC CPU RAM32 IP_LED IP_PIN \
          IP_PLIC IP_CLINT PROC_bus sync_debounce reset_sync \
          hdmi/{HDMI_pkg,ControlEncoder,TERC4Encoder,TMDSEncoder,VideoEncoder} \
-         hdmi/{VIC_Interpreter,GeneRGB,Debug_Switch_Sel,OutputSERDES,ClockGen} \
-         hdmi/{ClockGenApprox,HDMI_PC,HDMI_PO,HDMI_Controller,HDMI_simple} \
-         hdmi/{HDMI_AXI_Master,HDMI_AXI,HDMI_AXI_Slave,HDMI_ENV} \
+         hdmi/{VIC_Interpreter,OutputSERDES,ClockGenApprox,HDMI_PC,HDMI_PO} \
+         hdmi/{HDMI_Controller,HDMI_simple,HDMI_AXI_Master,HDMI_AXI,HDMI_AXI_Slave} \
          axi/PROC_AXI sim/PS_Link_sim PROC bench/tb_video_dump; do
     "$GHDL" -a $FLAGS "vhd/$f.vhd"
 done

@@ -220,7 +220,6 @@ architecture arch_imp of HDMI_AXI is
 		  signal take : std_logic;     -- one pixel is consumed (ack) this cycle
 		  signal rd_en : std_logic;
 		  signal pix_rst : std_logic;  -- pixel-side reset: HDMI reset_mem, which also empties the FIFO
-		  signal odd_dout : std_logic_vector(31 downto 0);
 
 		  signal reset_mem_ack_d : std_logic;
 
