@@ -199,6 +199,11 @@ begin
         pout_d <= pout_q;
         pout_valid_d <= false;
 
+        -- RF_value est un signal combinatoire : il lui faut une valeur dans
+        -- tous les cas. Sans celle-ci (RF_we = '0' ou DATA_sel inconnu), il
+        -- devait garder son ancienne valeur => latch de 32 bits à la synthèse
+        RF_value <= w32_zero;
+
         -- Sélection des registres rs1 et rs2.
         RS1_d <= RF_q(to_integer(IR_q(19 downto 15)));
         RS2_d <= RF_q(to_integer(IR_q(24 downto 20)));

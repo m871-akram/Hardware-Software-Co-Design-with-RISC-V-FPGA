@@ -30,7 +30,7 @@ wait_loop:
     # After interrupt handled, output success value
     lui x31, 0x600D0            # pout: 0x600D0000
 
-    ebreak                      # End test
+    j     .                     # End test (ebreak would now restart the program)
 
 interrupt_handler:
     # Mark that interrupt was taken

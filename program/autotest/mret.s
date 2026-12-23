@@ -9,7 +9,7 @@
 
 return_point:
     lui   x31, 0x1C             # Nouvelle valeur après retour (x31 = 0x1C)
-    ebreak                     # Fin du programme
+    j     .                    # Fin du programme (ebreak relancerait le programme)
 
     # max_cycle 10000
     # pout_start

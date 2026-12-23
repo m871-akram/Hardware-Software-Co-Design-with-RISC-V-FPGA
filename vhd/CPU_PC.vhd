@@ -79,6 +79,19 @@ architecture RTL of CPU_PC is
 
     signal state_d, state_q : State_type;
 
+    -- Les six CSR qui existent dans ce processeur (annexe F.3 du sujet).
+    -- Une instruction CSR qui en nomme un autre n'est pas implantée : elle
+    -- part en S_Error dès S_Decode, donc avant toute écriture (rd ou CSR).
+    function CSR_implemented (csr : unsigned(11 downto 0)) return boolean is
+    begin
+        return csr = x"300"     -- mstatus
+            or csr = x"304"     -- mie
+            or csr = x"305"     -- mtvec
+            or csr = x"341"     -- mepc
+            or csr = x"342"     -- mcause
+            or csr = x"344";    -- mip
+    end function CSR_implemented;
+
 begin
     FSM_synchrone : process(clk)
     begin
@@ -120,6 +133,7 @@ begin
         cmd.cs.MEPC_sel       <=  MEPC_from_csr;
         cmd.cs.MSTATUS_mie_set   <= '0';
         cmd.cs.MSTATUS_mie_reset <= '0';
+        cmd.cs.MCAUSE_we         <= '0';
         cmd.cs.CSR_WRITE_mode    <=  WRITE_mode_simple;
 
         state_d <= state_q;
@@ -244,6 +258,10 @@ begin
                     elsif status.IR(14 downto 12) = "111" then      -- BGEU
                         cmd.ALU_Y_sel <= ALU_Y_rf_rs2;    
                         state_d <= S_Bgeu;
+                    else
+                        -- funct3 = 010 et 011 : encodages réservés. Sans ce
+                        -- else, state_d gardait S_Decode => processeur bloqué
+                        state_d <= S_Error;
                     end if;
                 elsif status.IR(6 downto 0) = "0100011" then
                     cmd.TO_PC_Y_sel <= TO_PC_Y_cst_x04;
@@ -279,11 +297,40 @@ begin
                     state_d <= S_Jal;
                 elsif status.IR(6 downto 0) = "1100111" and status.IR(14 downto 12) = "000" then       -- JALR 
                         state_d <= S_Jalr; 
-                elsif status.IR(6 downto 0) = "1110011" then  
+                elsif status.IR(6 downto 0) = "0001111" then     -- MISC-MEM
+                    if status.IR(14 downto 12) = "000" then      -- FENCE
+                        -- Accès mémoire un par un, dans l'ordre du programme,
+                        -- sans cache : FENCE n'a rien à ordonner => PC + 4.
+                        -- pred, succ, fm, rs1 et rd sont ignorés (spec RISC-V)
+                        cmd.TO_PC_Y_sel <= TO_PC_Y_cst_x04;
+                        cmd.PC_sel <= PC_from_pc;
+                        cmd.PC_we <= '1';
+                        state_d <= S_Pre_Fetch;
+                    else
+                        -- FENCE.I (001, extension Zifencei) et réservés
+                        state_d <= S_Error;
+                    end if;
+                elsif status.IR(6 downto 0) = "1110011" then     -- SYSTEM
                     cmd.TO_PC_Y_sel <= TO_PC_Y_cst_x04;
                     cmd.PC_sel <= PC_from_pc;
                     cmd.PC_we <= '1';
-                    if status.IR(14 downto 12) = "001" then      -- CSRRW
+                    if status.IR(14 downto 12) = "000" then
+                        -- funct3 = 000 : ecall, ebreak, wfi, mret, sret...
+                        -- ne diffèrent que par les autres champs. Seul le mot
+                        -- exact de mret est implanté, le reste part en erreur
+                        -- (§3.1 ; le processeur ne lève pas d'exception, §5.4)
+                        if status.IR = x"30200073" then          -- MRET
+                            state_d <= S_Mret;
+                        else
+                            state_d <= S_Error;
+                        end if;
+                    elsif status.IR(14 downto 12) = "100" then   -- réservé
+                        state_d <= S_Error;
+                    elsif not CSR_implemented(status.IR(31 downto 20)) then
+                        -- CSR inexistant : erreur dès le décodage, rien n'est
+                        -- écrit (avant, il lisait mepc et perdait l'écriture)
+                        state_d <= S_Error;
+                    elsif status.IR(14 downto 12) = "001" then   -- CSRRW
                         state_d <= S_Csrrw;
                     elsif status.IR(14 downto 12) = "010" then   -- CSRRS
                         state_d <= S_Csrrs;
@@ -295,7 +342,6 @@ begin
                         state_d <= S_Csrrsi;
                     elsif status.IR(14 downto 12) = "111" then   -- CSRRCI
                         state_d <= S_Csrrci;
-                    elsif status.IR(14 downto 12) = "000" then state_d <= S_Mret; -- MRET
                     else
                         state_d <= S_Error;
                     end if;
@@ -750,7 +796,8 @@ begin
                 cmd.cs.CSR_WRITE_mode <= WRITE_mode_simple;
                 cmd.cs.MEPC_sel <= MEPC_from_pc;
                 cmd.cs.CSR_we <= CSR_mepc;
-                cmd.cs.MSTATUS_mie_reset <= '1';
+                cmd.cs.MSTATUS_mie_reset <= '1';   -- MPIE <- MIE, MIE <- 0
+                cmd.cs.MCAUSE_we <= '1';           -- seul endroit où mcause change
                 cmd.PC_sel <= PC_mtvec;
                 cmd.PC_we <= '1';
                 state_d <= S_Pre_Fetch;
@@ -961,7 +1008,7 @@ begin
                 state_d <= S_Pre_Fetch;
 
             when S_Mret =>
-                cmd.cs.MSTATUS_mie_set <= '1';
+                cmd.cs.MSTATUS_mie_set <= '1';     -- MIE <- MPIE, MPIE <- 1
                 cmd.PC_sel <= PC_from_mepc;
                 cmd.PC_we <= '1';
                 state_d <= S_Pre_Fetch;
