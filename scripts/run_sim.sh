@@ -64,6 +64,8 @@ WFLAGS="$STD --work=work --workdir=$WD/work -P$WD/unisim -P$WD/xpm"
 "$GHDL" -a $WFLAGS vhd/IP_CLINT.vhd
 "$GHDL" -a $WFLAGS vhd/IP_Timer.vhd 2>/dev/null || true   # optional
 "$GHDL" -a $WFLAGS vhd/PROC_bus.vhd
+"$GHDL" -a $WFLAGS vhd/sync_debounce.vhd
+"$GHDL" -a $WFLAGS vhd/reset_sync.vhd
 
 # HDMI subsystem
 "$GHDL" -a $WFLAGS vhd/hdmi/HDMI_pkg.vhd

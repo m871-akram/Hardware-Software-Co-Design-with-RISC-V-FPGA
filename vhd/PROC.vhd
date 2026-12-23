@@ -11,7 +11,12 @@ use work.PKG.all;
 entity PROC is
     generic (
         FILE_PROG  : string  := "../mem/prog.mem" ;
-        mutant     : integer := 0
+        mutant     : integer := 0 ;
+        -- Push-button debounce time, in clk_proc cycles (clk_proc = 100 MHz):
+        -- 1_000_000 cycles = 10 ms on the board. In simulation (val_simu = 1,
+        -- see PKG.vhd, same trick as IP_Timer) it drops to 16 cycles, so a
+        -- button driven by a testbench is seen at once.
+        DEBOUNCE_CYCLES : natural := 1_000_000 * (1 - val_simu) + 16 * val_simu
     );
     port (
         -- Clock/Reset
@@ -188,7 +193,12 @@ architecture structural of PROC is
     signal pppp :  std_logic;
     signal clk_gen, clk_proc, clk_fb : std_logic;
     signal dcm_lock : std_logic;
-    signal rst :  std_logic;
+    signal rst_async :  std_logic;  -- reset button or MMCM not locked (asynchronous)
+    signal rst :  std_logic;        -- the same, released synchronously to clk_proc
+
+    -- Board inputs after the synchronizer (and the debounce for the buttons)
+    signal push_sync   : std_logic_vector(2 downto 0);
+    signal switch_sync : std_logic_vector(3 downto 0);
 
     -- Memory Bus
     signal mem_addr    :  waddr ;
@@ -238,7 +248,7 @@ begin
             REF_JITTER1      => 0.010
         )
         port map (
-            CLKOUT0  => clk_gen,  -- horloge sortante à 125x8/20 =  50MHz
+            CLKOUT0  => clk_gen,  -- horloge sortante à 125x8/10 = 100MHz
             LOCKED   => dcm_lock,
             CLKFBOUT => clk_fb,
             CLKFBIN  => clk_fb,
@@ -247,8 +257,48 @@ begin
             RST      => '0'
         );
 
-    rst <= reset or not dcm_lock;
     BUFG_proc : BUFG port map (O => clk_proc, I => clk_gen);
+
+    -- Reset: asserted at once (even with no clock, e.g. MMCM not locked yet),
+    -- released synchronously to clk_proc after 16 edges. It drives the CPU,
+    -- the peripherals and the AXI side of PS_Link (axi_rst).
+    rst_async <= reset or not dcm_lock;
+
+    C_RST_SYNC : entity work.reset_sync
+        generic map (
+            STAGES => 16
+        )
+        port map (
+            clk     => clk_proc,
+            rst_in  => rst_async,
+            rst_out => rst
+        );
+
+    -- Board buttons and switches are asynchronous to clk_proc: 2 flip-flops
+    -- each before any use, plus a debounce for the (bouncing) push buttons.
+    C_PUSH_SYNC : entity work.sync_debounce
+        generic map (
+            WIDTH           => 3,
+            DEBOUNCE_CYCLES => DEBOUNCE_CYCLES
+        )
+        port map (
+            clk  => clk_proc,
+            rst  => rst,
+            din  => std_logic_vector(push),
+            dout => push_sync
+        );
+
+    C_SWITCH_SYNC : entity work.sync_debounce
+        generic map (
+            WIDTH           => 4,
+            DEBOUNCE_CYCLES => 0  -- read as levels: synchronizer only
+        )
+        port map (
+            clk  => clk_proc,
+            rst  => rst,
+            din  => std_logic_vector(switch),
+            dout => switch_sync
+        );
 
 
     --------------------
@@ -355,7 +405,7 @@ begin
 
             -- IOs
             led   => led,
-            switch => switch( 2 downto 0 ),
+            switch => unsigned(switch_sync( 2 downto 0 )),
 
             -- Debug Interface
             pout => pout
@@ -379,9 +429,23 @@ begin
             pin   => push_tmp
         );
 
-    push_tmp  <= X"000" & "0" & push & X"000" & switch;
-    push_or   <= push(0) or push(1) or push(2);
-    previous_push_or <= bus_datai(2)(16) or bus_datai(2)(17) or bus_datai(2)(18);
+    push_tmp  <= X"000" & "0" & unsigned(push_sync) & X"000" & unsigned(switch_sync);
+
+    -- Button interrupt: one clk_proc cycle on each press (rising edge of
+    -- "any button down"), computed from the clean, debounced buttons.
+    push_or   <= push_sync(0) or push_sync(1) or push_sync(2);
+
+    push_edge: process (clk_proc)
+    begin
+        if rising_edge(clk_proc) then
+            if rst = '1' then
+                previous_push_or <= '0';
+            else
+                previous_push_or <= push_or;
+            end if;
+        end if;
+    end process push_edge;
+
     pppp <= push_or and not previous_push_or;
 
     C_PLIC: IP_PLIC
@@ -451,7 +515,9 @@ begin
             FIXED_IO_ps_srstb => FIXED_IO_ps_srstb,
 
             axi_clk => clk_proc,
-            axi_rst => '0',
+            -- Inverted inside PS_Link into every aresetn (HDMI_AXI, PROC_AXI
+            -- and both SmartConnects): with '0' they were never reset.
+            axi_rst => rst,
 
             hdmi_r => hdmi_r,
             hdmi_g => hdmi_g,
