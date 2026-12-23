@@ -1,14 +1,9 @@
-# TAG = m_plic_two
-# Listed in program/sequence_tag_local: needs this repo's vhd/IP_PLIC.vhd (acknowledge on a claim read only) and vhd/IP_CLINT.vhd (mtimecmp reset: with the kit's, MTIP is pending from boot and mip reads 0x880); fails with the course kit's.
-# One claim READ acknowledges exactly one interrupt: the source it returns.
-# With two sources pending and enabled, the first read returns the UART
-# (ID 1: the lowest ID wins) and must leave the buttons (ID 2) pending for
-# the second read. A PLIC that cleared every pending-and-enabled source on a
-# claim read would return 1 and silently lose the button interrupt.
-# tb_autotest does not drive the UART line, so both pending bits are set by
-# software: this PLIC's pending register (0x0C001000) is writable (the unit
-# bench tb_IP_PLIC checks the same rule with real UART and button edges).
-# Polling only (mstatus.MIE = 0): no trap is taken.
+# TAG = plic_two
+# A claim read acknowledges only the source it returns. With the UART (ID 1) and
+# the buttons (ID 2) both pending, the first read returns 1 and must leave 2
+# pending; a PLIC that cleared both would lose the button interrupt.
+# tb_autotest does not drive the UART line, so software sets both pending bits
+# (this PLIC's pending register is writable). MIE = 0: no trap is taken.
     .text
     lui   x2, 0x0c002           # 0x0C002000 = enable register
     addi  x1, x0, 6

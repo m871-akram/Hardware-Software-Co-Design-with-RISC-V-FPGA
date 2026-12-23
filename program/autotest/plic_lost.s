@@ -1,13 +1,7 @@
 # TAG = plic_lost
-# Listed in program/sequence_tag_local: needs this repo's vhd/IP_PLIC.vhd (acknowledge on a claim read only); fails with the course kit's.
-# An interrupt that arrives while the handler runs must not be lost.
-# The handler uses the standard RISC-V sequence: read the claim register,
-# do the work, then write the ID back to the same address ("complete").
-# Only the read may acknowledge: if the write also acted as a claim, it
-# would silently acknowledge the second press (it arrives during the
-# long handler) and that interrupt would never be serviced.
-# Expected: exactly two interrupts (x31 = 1, 2), then the main program
-# reports 600D0000 after both have been serviced.
+# The second press arrives while the handler of the first one runs. Only the
+# claim read may acknowledge: if the "complete" write did too, that press would
+# be lost. Expected: two interrupts (x31 = 1, 2), then 600D0000.
     .text
     la    x1, handler
     csrrw x0, mtvec, x1

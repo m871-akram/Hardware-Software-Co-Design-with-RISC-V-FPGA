@@ -1,11 +1,9 @@
 # TAG = mcause_irq
-# When an interrupt is taken, the CPU records why in mcause. Bit 31 is the
-# "Interrupt" flag: 1 for an interrupt, 0 for an exception. Only bit 31 is
-# checked here; the low bits hold the cause code (7 = machine timer).
-# The CLINT timer raises the interrupt while the CPU waits in a loop.
+# Only bit 31 of mcause (1 = interrupt) is checked: the low bits come from
+# IP_CLINT, and the course kit's does not give the RISC-V cause code.
     .text
     la    x1, handler
-    csrrw x0, mtvec, x1        # trap vector
+    csrrw x0, mtvec, x1
     lui   x2, 0x02004          # x2 = mtimecmp (low word at +0, high word at +4)
     addi  x3, x0, -1
     sw    x3, 4(x2)            # high = FFFFFFFF: no match while we program it

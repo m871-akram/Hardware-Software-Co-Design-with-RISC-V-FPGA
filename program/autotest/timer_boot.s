@@ -1,9 +1,6 @@
-# TAG = p_timer_boot
-# Listed in program/sequence_tag_local: needs this repo's vhd/IP_CLINT.vhd (cause codes 7 and 11, mtimecmp reset); fails with the course kit's.
-# The CLINT must not request a timer interrupt before software programs it.
-# mtimecmp resets to FFFFFFFF_FFFFFFFF ("never"): mtime starts at 0 and can
-# never reach it. An unreset mtimecmp is U in simulation and 0 on the board,
-# so MTIP was set from the first cycle: a spurious timer interrupt at boot.
+# TAG = timer_boot
+# mtimecmp must reset to FFFFFFFF_FFFFFFFF ("never"). Without a reset it is U in
+# simulation and 0 on the board: a timer interrupt is pending from boot.
     .text
     csrrs x31, mip, x0          # pout 00000000: MTIP (bit 7) clear at boot
     lui   x2, 0x02004           # 0x02004000 = mtimecmp low, +4 = high

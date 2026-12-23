@@ -1,11 +1,9 @@
 # TAG = mret_reirq
-# Taking an interrupt clears mstatus.MIE (bit 3), so the handler cannot be
-# interrupted. MRET must set MIE back to 1, otherwise the CPU never takes a
-# second interrupt. Two timer interrupts are raised one after the other; both
-# must be serviced, and MIE is checked inside and after the handler.
+# Trap entry clears MIE and mret must set it again, or the CPU never takes a
+# second interrupt: two timer interrupts must be serviced, one after the other.
     .text
     la    x1, handler
-    csrrw x0, mtvec, x1        # trap vector
+    csrrw x0, mtvec, x1
     lui   x2, 0x02004          # x2 = mtimecmp (low word at +0, high word at +4)
     lui   x6, 0x0200C          # mtime low word is at x6 - 8
     addi  x3, x0, -1
@@ -17,7 +15,7 @@
     csrrsi x0, mstatus, 8      # mstatus.MIE (bit 3)
     jal   x9, arm              # first interrupt in about 100 cycles
 wait1:
-    beq   x10, x0, wait1       # wait for the first interrupt
+    beq   x10, x0, wait1
     csrrs x5, mstatus, x0
     andi  x31, x5, 8           # 00000008: MRET turned MIE back on
     jal   x9, arm              # second interrupt in about 100 cycles

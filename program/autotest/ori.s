@@ -1,7 +1,6 @@
 # TAG = ori
-# ORI rd, rs1, imm : rd <- rs1 OR sign_extend(imm12).
-# The immediates overlap bits already set in x1 = 12345678, so OR, XOR and ADD
-# give different results (the comment shows what XOR would give).
+# The immediates overlap bits already set in x1, so XOR or ADD in place of OR
+# gives another value (in parentheses).
     .text
     li    x1, 0x12345678
     ori   x31, x1, 0x0F0       # 123456F8 (XOR: 12345688, ADD: 12345768)

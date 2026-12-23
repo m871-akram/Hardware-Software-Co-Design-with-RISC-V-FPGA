@@ -1,8 +1,6 @@
 # TAG = sltiu
-# SLTIU rd, rs1, imm : rd <- 1 if rs1 < sign_extend(imm12) as UNSIGNED numbers.
-# The immediate is first sign-extended (so -1 becomes FFFFFFFF, the largest
-# unsigned number), THEN compared unsigned. A CPU that compares signed (like
-# SLTI) gets the opposite answer on the marked lines.
+# The immediate is sign-extended, then compared unsigned: -1 is the largest
+# value. A signed comparison (SLTI) fails on the lines that show its answer.
     .text
     li    x1, 0xFFFFF000
     li    x2, 1

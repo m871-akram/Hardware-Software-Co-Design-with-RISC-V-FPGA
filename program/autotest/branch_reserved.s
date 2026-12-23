@@ -1,14 +1,9 @@
 # TAG = branch_reserved
-# The BRANCH opcode (1100011) with funct3 = 010 or 011 is a reserved encoding:
-# RV32I has no such branch. Like any unimplemented instruction it must
-# restart the program at 0x1000 (§3.1).
-# Old bug: the branch decode had no 'else' for these two values, so the FSM
-# stayed in S_Decode forever and the CPU hung (TIMEOUT).
-#
+# Branch funct3 = 010 and 011 are reserved in RV32I: like any unimplemented
+# instruction, they must restart the program at 0x1000 (course §3.1).
 # Registers survive a restart (S_Error/S_Init only reload PC), so x10 counts
-# the passes: pass 0 tries funct3 = 010, pass 1 tries funct3 = 011, pass 2
-# writes 600D0000. A reserved branch that does not restart falls into
-# 'escaped' (E5C00000); one that is taken loops on itself (TIMEOUT).
+# the passes: each tries one encoding, the last writes 600D0000. A branch that
+# falls through writes E5C00000; one that is taken loops on itself (TIMEOUT).
     .text
     addi  x31, x10, 0           # pass number: 0, 1, 2
     addi  x11, x10, 0           # x11 = check to run in this pass

@@ -1,9 +1,6 @@
 # TAG = mcause_timer
-# Listed in program/sequence_tag_local: needs this repo's vhd/IP_CLINT.vhd (cause codes 7 and 11, mtimecmp reset); fails with the course kit's.
-# mcause after a timer (CLINT) interrupt.
-# Course spec 5.4: bit 31 = 1 for an interrupt, the other bits hold the
-# RISC-V cause code. Machine timer interrupt = cause 7, so the handler
-# must read 0x80000007 (not 0x80000080, which is bit 7 set as a flag).
+# A timer (CLINT) interrupt is cause 7, so mcause = 80000007 (course §5.4), not
+# the mip flag 80000080 that the course kit's IP_CLINT gives.
     .text
     la    x1, handler
     csrrw x0, mtvec, x1

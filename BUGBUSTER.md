@@ -148,7 +148,7 @@ each in its own copy of the repository, and prints KILLED with the failing tests
 at once if the unmodified design fails (`scripts/mutation/run_mutants.sh:246-253`): KILLED only means
 "some test failed", so a test that fails on every design would kill every mutant. A first version ran
 that baseline only in a full campaign or when ORIG was named, so a run of chosen mutants had none. A
-review used that gap: in a scratch copy it broke one expected value of `m_plic_two`, wrote an equivalent
+review used that gap: in a scratch copy it broke one expected value of `plic_two`, wrote an equivalent
 mutant (a change no program can observe) and ran only that one, which scored "1 / 1 killed (100.0%)"
 with exit status 0. Today the baseline runs every time, unless `-n` (`:108-112`).
 
@@ -195,8 +195,8 @@ The tests did not run, or did not check, what they were named after:
   campaign on the 76 autotests of the time killed 64 of the 67 autotest mutants, and the PROC_AXI unit
   benches killed all 6 PROC_AXI mutants. Each of the 3 survivors named an untested behaviour: M91 (one
   claim read acknowledges two pending PLIC sources), M96 (the timer compares with `>` instead of `>=`)
-  and M97 (the timer interrupt wins when both are pending). `m_plic_two`, `m_timer_cmp` and
-  `m_irq_priority` now kill them: 73 of 73.
+  and M97 (the timer interrupt wins when both are pending). `plic_two`, `timer_cmp` and
+  `irq_priority` now kill them: 73 of 73.
 
 ### Lesson
 
@@ -445,7 +445,7 @@ ended with `ebreak` only looked fine because the testbench had already seen thei
 ### How found
 
 `program/autotest/ecall.s`, `ebreak.s` and `wfi.s` point mepc at a label that writes `00BAD000`;
-`c_mret_exact.s` does the same for sret, uret, and mret words with a non-zero rd or rs1. Run
+`mret_exact.s` does the same for sret, uret, and mret words with a non-zero rd or rs1. Run
 `bash scripts/run_autotest.sh ecall`. Revert: at `vhd/CPU_PC.vhd:325` replace
 `if status.IR = x"30200073" then` by `if true then`: `ecall` FAILS with
 `pout expect : 0x00001000  get : 0x00BAD000` (it jumped through mepc instead of restarting).
@@ -612,7 +612,7 @@ assignments, so every path assigns it.
   set. Revert to the RISC-V idea: at `vhd/CPU_CSR.vhd:105` replace `if irq = '1' then` by
   `if irq = '1' and mstatus_q(3) = '1' then`: the test FAILS with
   `pout expect : 0x00000001  get : 0x00000000`.
-- `bash scripts/run_autotest.sh c_mcause_window`: makes irq fall right after the trap decision, so it
+- `bash scripts/run_autotest.sh mcause_window`: makes irq fall right after the trap decision, so it
   catches an mcause written too late or cleared when irq falls. Revert: at `vhd/CPU_CSR.vhd:106` write
   `mcause_d <= mcause; else mcause_d <= (others => '0');`: the test FAILS with
   `pout expect : 0x00000000  get : 0x00000005` (5 traps read mcause = 0).
@@ -634,7 +634,7 @@ mcause with MIE = 0 expects the course's behaviour.
 - `program/autotest/mcause_mie0.s` pins the course rule. It checks only bit 31, so it also passes with
   the course kit's IP_CLINT, and it is in `program/sequence_tag`. It replaces `mcause_notrap.s`, which
   tested the RISC-V rule.
-- `c_mcause_window` stays: this CPU passes it, and it still catches a late or cleared mcause. It is in
+- `mcause_window` stays: this CPU passes it, and it still catches a late or cleared mcause. It is in
   `program/sequence_tag_local`, not in the course list: a CPU that registers irq, as course §5.4 asks,
   but not the cause it copies (figure 5 draws no register) writes mcause = 0 one cycle after irq falls
   and fails it (Bug 28).
@@ -784,9 +784,9 @@ and MTIP is 1 at once.
 
 ### How found
 
-`bash scripts/run_autotest.sh p_timer_boot` and `bash scripts/run_unit_tests.sh tb_IP_CLINT` (check 1).
+`bash scripts/run_autotest.sh timer_boot` and `bash scripts/run_unit_tests.sh tb_IP_CLINT` (check 1).
 Revert: at `vhd/IP_CLINT.vhd:101` replace `mtimecmp_q  <= ( others => '1' );` by `null;`:
-`p_timer_boot` FAILS with `pout expect : 0x00000000  get : 0x00000080`, and `tb_IP_CLINT` fails.
+`timer_boot` FAILS with `pout expect : 0x00000000  get : 0x00000080`, and `tb_IP_CLINT` fails.
 
 ### Root cause
 
@@ -819,7 +819,7 @@ silently lost: no second interrupt ever came.
 
 `bash scripts/run_autotest.sh plic_lost` (a press arrives during the handler) and
 `bash scripts/run_unit_tests.sh tb_IP_PLIC` (check B: a complete write must not acknowledge;
-`p_plic_claim.s` checks the same through the CPU). Revert: at `vhd/IP_PLIC.vhd:158` replace
+`plic_claim.s` checks the same through the CPU). Revert: at `vhd/IP_PLIC.vhd:158` replace
 `if we = '0' then` by `if true then`: `plic_lost` FAILS with `pout expect : 0x00000002  get : 0x600D0000`,
 and `tb_IP_PLIC` fails.
 
@@ -860,7 +860,7 @@ long pulse was undone at once, so one 15-cycle pulse could be claimed twice (55 
 
 ### How found
 
-`bash scripts/run_autotest.sh p_plic_desync` makes a claim read land on every cycle of the press pulse
+`bash scripts/run_autotest.sh plic_desync` makes a claim read land on every cycle of the press pulse
 (a branch-free 37-cycle poll loop, presses 101 cycles apart; 101 is prime), and
 `bash scripts/run_unit_tests.sh tb_IP_PLIC` (checks C and D). Revert the gateway: at
 `vhd/IP_PLIC.vhd:175` replace `if push = '1' and push_q = '0' then` by `if push = '1' then`:
@@ -1422,8 +1422,8 @@ test that fails on the corrected design fails on every mutant and measures nothi
 - 11 of the listed tests failed with the course kit's `tb_autotest.vhd`, `IP_CLINT.vhd` and
   `IP_PLIC.vhd` in place of this repository's, and the staff's design uses the kit's.
 - 2 more passed there but check choices the course text leaves open, so a corrected design that chose
-  otherwise fails them: `csr_unknown` (Bug 9) and `c_mcause_window` (Bug 11).
-- `mcause_irq` failed for the same reason as `c_mcause_window`, but only because it read mcause after
+  otherwise fails them: `csr_unknown` (Bug 9) and `mcause_window` (Bug 11).
+- `mcause_irq` failed for the same reason as `mcause_window`, but only because it read mcause after
   its own store had cleared the interrupt.
 
 The tests of Bugs 11 to 13 (mret_mpie, mcause_notrap, fence) had the same problem.
@@ -1450,7 +1450,7 @@ TAG_LISTS=program/sequence_tag bash scripts/run_autotest.sh        # Total: 65, 
 TAG_LISTS=program/sequence_tag_local bash scripts/run_autotest.sh  # Total: 14, Passed: 3
 ```
 
-The 3 local tests that pass there are `fence`, `csr_unknown` and `c_mcause_window`: the kit's files do
+The 3 local tests that pass there are `fence`, `csr_unknown` and `mcause_window`: the kit's files do
 not change the CPU, and those tests check choices this CPU makes. The second pass compared the tests with
 the course text, and tried a CPU that registers irq, as §5.4 asks ("Le signal de demande d'interruption
 irq doit passer par un registre"), with the registered irq feeding both the mcause enable and `it`, as
@@ -1463,15 +1463,15 @@ the edit):
    `it <= irq AND mstatus_q(3);` (`:183`).
 
 Then `TAG_LISTS=program/sequence_tag bash scripts/run_autotest.sh` passes all 65 tests, and
-`bash scripts/run_autotest.sh c_mcause_window` fails. The script hides the simulator's output; the
-`pout expect` lines are in `$CEP_TMP_DIR/sim/c_mcause_window/test_default.test`:
+`bash scripts/run_autotest.sh mcause_window` fails. The script hides the simulator's output; the
+`pout expect` lines are in `$CEP_TMP_DIR/sim/mcause_window/test_default.test`:
 
-- `c_mcause_window` fails with `pout expect : 0x00000000  get : 0x00000005`: five handlers read
+- `mcause_window` fails with `pout expect : 0x00000000  get : 0x00000005`: five handlers read
   mcause = 0. When irq falls, `irq_q` is still '1' for one cycle and copies the cause input, already 0.
 - the old `mcause_irq` failed with `pout expect : 0x00000001  get : 0x00000000`.
 
 Registering the cause in the same stage as irq (`cause_q <= mcause` next to `irq_q <= irq`, and
-`mcause_d <= cause_q`) keeps the two in step: with that change, `c_mcause_window` and the old
+`mcause_d <= cause_q`) keeps the two in step: with that change, `mcause_window` and the old
 `mcause_irq` pass. Remove the worktree when done: `cd - && git worktree remove --force ../cep-kit`.
 
 ### Root cause
@@ -1479,7 +1479,7 @@ Registering the cause in the same stage as irq (`cause_q <= mcause` next to `irq
 The 11 tests check this audit's own changes: to IP_CLINT and IP_PLIC (Bugs 14 to 17), which are on the
 course's "à ne pas modifier" list (annex C.1), and to the bench's DDR test device (Bug 20).
 `csr_unknown` checks a reading of the text: annex F.3 lists six CSRs and says nothing about the others.
-`c_mcause_window` checks that mcause is written in step with the cause it copies, a timing the course
+`mcause_window` checks that mcause is written in step with the cause it copies, a timing the course
 text does not pin: figure 5 draws irq straight to the mcause enable, and §5.4 asks for a register on irq
 without saying whether the cause gets one too. All were listed in `program/sequence_tag` like every
 other test, as if that file only fed the local suite.

@@ -1,11 +1,8 @@
 # TAG = jalr_odd
-# JALR computes rs1 + imm and then CLEARS BIT 0 before jumping
-# (RISC-V: target = (rs1 + imm) AND NOT 1).
-# Both jumps below aim at an odd address. The memory ignores the two low
-# address bits, so a CPU that forgets to clear bit 0 still fetches the right
-# instruction, but its PC is off by one. AUIPC at the target reveals the PC.
-# The expected addresses are computed BEFORE jumping (after a bad jump, every
-# PC-relative value, including la, would be off by one too).
+# JALR must clear bit 0 of its target. The memory ignores the two low address
+# bits, so a CPU that forgets still fetches the right instruction, with a PC off
+# by one: AUIPC at the target shows it. The expected addresses are computed
+# before each jump, because after a bad one la would be off by one too.
     .text
     la    x2, target1
     addi  x1, x2, 1            # odd address in rs1

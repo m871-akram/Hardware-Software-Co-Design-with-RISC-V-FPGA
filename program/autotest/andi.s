@@ -1,8 +1,6 @@
 # TAG = andi
-# ANDI rd, rs1, imm : rd <- rs1 AND sign_extend(imm12).
-# x1 = 12345678 shares set bits with each non-zero immediate used below, so ANDI, ORI,
-# XORI and ADDI all give different results (the comment shows what OR would
-# give); with imm = 0 only ANDI gives 0.
+# Each non-zero immediate shares set bits with x1, so OR, XOR or ADD in place
+# of AND gives another value; with imm = 0 only AND gives 0.
     .text
     li    x1, 0x12345678
     andi  x31, x1, 0x0FF       # keep the low byte: 00000078 (OR: 123456FF)

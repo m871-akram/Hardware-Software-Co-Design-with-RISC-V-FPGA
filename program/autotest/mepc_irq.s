@@ -1,13 +1,10 @@
 # TAG = mepc_irq
-# When an interrupt is taken, mepc must hold the address of the instruction
-# that was interrupted, i.e. the next one that has NOT run yet (not that
-# address + 4). The CPU waits on a single "j spin" (a "j ."), so the
-# interrupt can only hit that one instruction and mepc must equal spin.
-# The CLINT timer raises the interrupt (mtimecmp at 0x02004000, mtime at
-# 0x0200BFF8); the handler then returns past the spin by adding 4 to mepc.
+# mepc must hold the address of the interrupted instruction, not that + 4. The
+# CPU waits on a one-instruction loop, so it must equal spin. The handler adds 4
+# to it to return past the loop.
     .text
     la    x1, handler
-    csrrw x0, mtvec, x1        # trap vector
+    csrrw x0, mtvec, x1
     lui   x2, 0x02004          # x2 = mtimecmp (low word at +0, high word at +4)
     addi  x3, x0, -1
     sw    x3, 4(x2)            # high = FFFFFFFF: no match while we program it
@@ -30,7 +27,7 @@ done:
 handler:
     addi  x3, x0, -1
     sw    x3, 4(x2)            # disarm the timer (high = FFFFFFFF)
-    csrrs x5, mepc, x0         # x5 = mepc
+    csrrs x5, mepc, x0
     la    x4, spin
     sub   x31, x5, x4          # 00000000: mepc == spin (00000004 if it saved pc + 4)
     addi  x5, x5, 4

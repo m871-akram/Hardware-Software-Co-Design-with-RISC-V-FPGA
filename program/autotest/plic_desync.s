@@ -1,18 +1,12 @@
-# TAG = p_plic_desync
-# Listed in program/sequence_tag_local: needs this repo's vhd/IP_PLIC.vhd (claim computed from pending AND enable, one pending set per press: BUGBUSTER Bug 17) and vhd/IP_CLINT.vhd (mtimecmp reset: with the kit's, MTIP is pending from boot and the final mip read gives 0x80 instead of 0); fails with the course kit's.
-# The claim register must never disagree with the pending bits.
-# With interrupts off (MIE = 0) the program polls the PLIC while the
-# testbench presses the button 40 times. Each loop pass reads the pending
-# register, THEN the claim register:
-#  - "pending set but claim = 0" must never happen (the old PLIC kept a
-#    separate claim register; a claim read in the same cycle as a new button
-#    edge cleared it while the edge set pending again: MEIP stuck at 1 with
-#    nothing to claim, i.e. an endless trap storm when interrupts are on);
-#  - each press must be claimed exactly once (a press is one event, even
-#    though the testbench holds the line high for 15 cycles).
+# TAG = plic_desync
+# A claim read in the same cycle as a button edge must not leave pending set with
+# nothing to claim: MEIP would stay at 1 and the CPU would trap forever. With
+# MIE = 0, each loop pass reads pending, then the claim register, while the
+# testbench presses the button 40 times. Each press must be claimed once, though
+# the line stays high for 15 cycles.
 # The loop has no data-dependent branch, so every pass takes the same time
-# (37 cycles here). Presses are 101 cycles apart (101 is prime), so over
-# 40 presses the claim read lands on every cycle of the press pulse.
+# (37 cycles). Presses are 101 cycles apart (a prime), so over 40 presses the
+# claim read lands on every cycle of the press pulse.
     .text
     lui   x2, 0x0c002           # 0x0C002000 = enable register
     addi  x1, x0, 4
@@ -25,7 +19,7 @@
     addi  x10, x0, 0            # number of successful claims
     addi  x15, x0, 0            # sticky "pending but nothing to claim" flag
 poll:
-    lw    x7, 0(x8)             # pending, read BEFORE the claim
+    lw    x7, 0(x8)             # pending, read before the claim
     lw    x6, 0(x5)             # claim
     sltu  x13, x0, x6           # x13 = 1 if the claim returned an ID
     add   x10, x10, x13

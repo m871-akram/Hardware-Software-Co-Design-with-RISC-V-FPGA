@@ -1,15 +1,15 @@
 # TAG = mret
    .text
-    lui   x31, 0xFF             # Donne une valeur initiale à x31 (sera écrasée)
-    la   x1, return_point      # Adresse de retour
-    csrrw x0, mepc, x1         # Écrit dans mepc
-    mret                       # Saut à return_point
+    lui   x31, 0xFF
+    la   x1, return_point
+    csrrw x0, mepc, x1
+    mret
 
-    ori   x31, x0, 0xAA        # Ne sera PAS exécutée
+    ori   x31, x0, 0xAA        # must be skipped
 
 return_point:
-    lui   x31, 0x1C             # Nouvelle valeur après retour (x31 = 0x1C)
-    j     .                    # Fin du programme (ebreak relancerait le programme)
+    lui   x31, 0x1C
+    j     .                    # an ebreak would restart the program
 
     # max_cycle 10000
     # pout_start

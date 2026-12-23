@@ -1,7 +1,6 @@
 # TAG = xori
-# XORI rd, rs1, imm : rd <- rs1 XOR sign_extend(imm12).
-# The immediates overlap bits already set in x1 = 12345678, so XOR, OR and ADD
-# give different results (the comment shows what OR would give).
+# The immediates overlap bits already set in x1, so OR or ADD in place of XOR
+# gives another value (in parentheses).
     .text
     li    x1, 0x12345678
     xori  x31, x1, 0x0FF       # 12345687 (OR: 123456FF, ADD: 12345777)

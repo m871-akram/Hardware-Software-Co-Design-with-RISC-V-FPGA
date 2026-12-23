@@ -141,8 +141,8 @@ the CPU raises no exceptions (§5.4).
 | `fence` | no-op (PC + 4): accesses are done one at a time, in order, with no cache | `fence` |
 | `fence.i` (Zifencei) | restart at `0x1000` | `fence_i` |
 | `ecall`, `ebreak`, `wfi` | restart at `0x1000` | `ecall`, `ebreak`, `wfi` |
-| `mret` | only the exact word `0x30200073`: PC ← mepc, MIE ← 1 (the course's rule, annex F.4; RISC-V would restore MIE from MPIE) | `mret`, `mret_mie`, `c_mret_exact` |
-| `sret`, `uret`, other SYSTEM words with funct3 = 000 | restart at `0x1000` | `c_mret_exact` |
+| `mret` | only the exact word `0x30200073`: PC ← mepc, MIE ← 1 (the course's rule, annex F.4; RISC-V would restore MIE from MPIE) | `mret`, `mret_mie`, `mret_exact` |
+| `sret`, `uret`, other SYSTEM words with funct3 = 000 | restart at `0x1000` | `mret_exact` |
 | `csrrw` … `csrrci` on mstatus, mie, mtvec, mepc, mcause, mip | executed (mcause and mip are read-only) | `csrrw` … `csrrci` |
 | any CSR instruction on another CSR number | restart at `0x1000`, nothing written | `csr_unknown` |
 | reserved encodings (branch funct3 010/011, unknown opcodes, ...) | restart at `0x1000` | `branch_reserved`, `rebouclage` |
@@ -188,7 +188,7 @@ kit's `tb_autotest.vhd`, `IP_CLINT.vhd` and `IP_PLIC.vhd`, and whose expected va
 course text. `program/sequence_tag_local` lists 14 more: 11 need this repository's own versions of those
 files (interrupt cause codes, the mtimecmp reset, the PLIC claim, the bench's DDR test device), and 3
 check this CPU's own choices: `fence` (an instruction outside the course's list, run as a no-op where a
-course CPU restarts), `csr_unknown` (a case the course text does not cover) and `c_mcause_window` (an
+course CPU restarts), `csr_unknown` (a case the course text does not cover) and `mcause_window` (an
 mcause timing the text does not pin). Each one says why in its second line. The other direction is a
 risk: the grader may build the staff's own tests with this repository's `vhd/IP_CLINT.vhd` and
 `vhd/IP_PLIC.vhd`, and a test written for the kit's versions can fail on them (BUGBUSTER Bug 28).
@@ -325,7 +325,7 @@ Found by the final review; they were there before the audit and are not fixed.
   this CPU uses it directly (`vhd/CPU_CSR.vhd:105` and `:183`). IP_CLINT and IP_PLIC run on clk_proc, the
   CPU's own clock, so the path is timed like any other. A register on irq alone, with the cause still
   taken straight from IP_CLINT as figure 5 draws it, would delay every interrupt by one cycle and make a
-  handler read mcause = 0 when irq falls right after the trap (`c_mcause_window`, in the local list,
+  handler read mcause = 0 when irq falls right after the trap (`mcause_window`, in the local list,
   BUGBUSTER Bug 28); registering the cause in the same stage avoids that. The 65 tests of the course's
   list pass on this CPU and on that variant.
 - **Course bench RAM window.** `vhd/bench/tb_autotest.vhd` decodes the program RAM only from `0x1000` to

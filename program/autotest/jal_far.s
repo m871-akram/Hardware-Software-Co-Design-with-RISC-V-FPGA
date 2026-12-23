@@ -1,11 +1,7 @@
 # TAG = jal_far
-# JAL has a 21-bit signed offset whose bits are scrambled in the instruction:
-# imm[20|10:1|11|19:12]. Offset bit 11 comes from instruction bit 20.
-# Two jumps have offset bit 11 = 1:
-#   - a forward jump of more than 2 KiB (0x800 bytes);
-#   - a short backward jump (in two's complement, -8 has bit 11 set).
-# The gap between them is filled with "lui x31, 0xBAD": landing anywhere in it
-# writes 00BAD000 to x31 and the test fails at once.
+# Offset bit 11 sits apart in a JAL, in instruction bit 20. Two jumps have it
+# set: one forward by more than 2 KiB, one backward by 8 bytes.
+# The gap is filled with "lui x31, 0xBAD", so a wrong landing fails at once.
     .text
     lui   x31, 0x1             # 00001000: start marker
     la    x2, link1            # address the link register must receive

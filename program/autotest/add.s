@@ -1,7 +1,5 @@
 # TAG = add
-# ADD rd, rs1, rs2 : rd <- rs1 + rs2 (32 bits, the carry out of bit 31 is lost).
-# Every sum below produces carries, so a CPU that computes SUB, OR or XOR
-# instead of ADD gives a different value (adding 0 would prove nothing).
+# Every sum carries, so SUB, OR or XOR in place of ADD gives another value.
     .text
     li    x1, 0x0000FFFF
     li    x2, 1

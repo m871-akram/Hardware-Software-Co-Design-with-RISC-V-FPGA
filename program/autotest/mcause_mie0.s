@@ -1,11 +1,8 @@
 # TAG = mcause_mie0
-# mcause as the course defines it (CEP_cdc §3.2.2 and figure 5): the
-# peripherals update it on every cycle where an interrupt request arrives
-# (irq = 1), whether mstatus.MIE lets a trap happen or not. Here a timer
-# interrupt is pending and enabled in mie, but MIE = 0: no trap may be taken,
-# yet mcause must already say "interrupt" (bit 31). RISC-V would leave mcause
-# alone until a trap. Only bit 31 is checked: the cause code itself comes
-# from the CLINT.
+# The course updates mcause whenever irq = 1 (§3.2.2, figure 5), even with
+# MIE = 0; RISC-V would wait for the trap. Here a timer interrupt is pending and
+# enabled in mie but MIE = 0: no trap, yet bit 31 of mcause must be 1. Only that
+# bit is checked: the cause code comes from IP_CLINT.
     .text
     csrrw x0, mstatus, x0       # MIE = 0 (the course gives no reset value)
     la    x1, fail

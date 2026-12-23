@@ -1,11 +1,8 @@
 # TAG = csrrwi
-# CSRRWI rd, csr, uimm : rd <- old value of csr, then csr <- uimm.
-# uimm is a 5-bit immediate (0..31), zero-extended, stored in the rs1 field.
-# The CSR is always written, even when uimm = 0.
-# The registers NAMED by the uimm values (x20 for 0x14, x28 for 0x1C, x8 for
-# 0x08, x16 for 0x10) hold other values: a CPU that writes register rs1
-# instead of the immediate is caught.
-# Only mtvec and mepc are used, with values whose two low bits are 0.
+# uimm sits in the rs1 field, so the registers it names (x20 for 0x14, x28 for
+# 0x1C, x8 for 0x08, x16 for 0x10) hold other values: a CPU that writes rs1
+# instead of the immediate is caught. uimm = 0 must still write.
+# mtvec and mepc force bits 1:0 to 0: the values used are multiples of 4.
     .text
     li     x1, 0x12345678
     li     x20, 0x0000ABC0
@@ -19,7 +16,6 @@
     csrrwi x31, mtvec, 0x08    # old: 00000000 (proves the zero write), mtvec = 00000008
     csrrwi x0,  mtvec, 0x10    # rd = x0: write only, mtvec = 00000010
     csrrs  x31, mtvec, x0      # 00000010
-    # mepc
     csrrw  x0,  mepc, x1       # mepc = 12345678
     csrrwi x31, mepc, 0x1C     # old: 12345678, mepc = 0000001C
     csrrwi x31, mepc, 0x14     # old: 0000001C, mepc = 00000014

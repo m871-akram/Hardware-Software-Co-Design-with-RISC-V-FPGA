@@ -1,11 +1,9 @@
 # TAG = mret_mie
-# mret as the course defines it (CEP_cdc annex F.4, footnote 18: "On utilisera
-# cette simplification"): pc <- mepc and mstatus.MIE (bit 3) <- 1, whatever
-# bit 7 holds. Trap entry only clears MIE (section 5.4). RISC-V would instead
-# copy MIE from MPIE (bit 7) on mret and save MIE into MPIE on trap entry:
-# a RISC-V CPU would already fail step 1 (0x180) and never take the trap.
+# The course simplifies mret (annex F.4, footnote 18): pc <- mepc and MIE <- 1,
+# whatever bit 7 holds; trap entry only clears MIE (§5.4). RISC-V goes through
+# MPIE (bit 7) both ways: step 1 would give 00000180 and leave MIE at 0, so the
+# trap of step 2 would never come.
 # Each x31 value is 0x100 * step + (mstatus & 0x88): 0x08 is MIE, 0x80 bit 7.
-# The timer interrupt comes from the CLINT: mtimecmp = 0 makes it pending.
     .text
     # Step 1: mret with mstatus = 0 (cleared here: the course gives no reset
     # value): MIE must become 1
@@ -34,7 +32,7 @@ wait:
     # Step 3: back from the handler, mret set MIE again; bit 7 is still 0
     csrrs x5, mstatus, x0
     andi  x5, x5, 0x88
-    ori   x31, x5, 0x300        # 00000308 (with RISC-V's MPIE: 00000388)
+    ori   x31, x5, 0x300        # 00000308 (if trap entry set MPIE: 00000388)
     j     .
 
 fail:
@@ -44,7 +42,7 @@ fail:
 handler:
     csrrs x5, mstatus, x0
     andi  x5, x5, 0x88
-    ori   x31, x5, 0x200        # 00000200 (with RISC-V's MPIE: 00000280)
+    ori   x31, x5, 0x200        # 00000200 (if trap entry set MPIE: 00000280)
     addi  x6, x0, -1
     sw    x6, 0(x2)
     sw    x6, 4(x2)             # mtimecmp = all ones: timer interrupt cleared

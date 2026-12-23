@@ -1,19 +1,14 @@
-# TAG = c_mcause_window
-# Listed in program/sequence_tag_local: checks that mcause is written in step with the cause it copies, a timing the course text does not pin; a CPU that registers irq (course section 5.4) but not the cause (figure 5) writes mcause = 0 one cycle after irq falls and fails here.
-# mcause must hold the cause of the trap that was actually taken, even when the
-# interrupt drops right after the trap decision.
-#
-# The timer interrupt is enabled (MIE = MTIE = 1) while the program keeps
-# writing mtime = 0 in a loop. For every mtimecmp value K in 20..55, the timer
-# fires at a slightly different moment relative to those stores. Sometimes the
-# CPU decides the trap just before a store to mtime makes MTIP fall again.
-# If mcause were copied one cycle after the trap decision, the handler would
-# read 0 in those cases (a bug found in review).
-#
-# The handler sorts what it reads:
-#   x21 counts traps that read mcause = 0         (must stay 0)
-#   x22 counts traps that read bit 31 = 1         (must be at least 1)
-#   x23 counts traps that read anything else      (must stay 0)
+# TAG = mcause_window
+# mcause must hold the cause of the trap that was taken, even if the interrupt
+# drops right after the trap decision. The timer interrupt is enabled while the
+# program keeps writing mtime = 0 in a loop. mtimecmp = K goes from 20 to 55: for
+# each K up to 29 (no trap is taken beyond) the timer fires at a slightly
+# different moment of the loop, sometimes just before a store to mtime makes
+# MTIP fall again: an mcause copied one cycle after the decision reads 0 there.
+# The course leaves that timing open: a CPU that registers irq (§5.4) but not
+# the cause (figure 5) is late, and fails.
+# The handler counts the traps that read mcause = 0 (x21, must stay 0), bit 31
+# set (x22, at least 1) and anything else (x23, must stay 0).
     .text
     lui   x7, 0x0200C
     addi  x7, x7, -8            # x7 = 0x0200BFF8: mtime low (high at +4)

@@ -1,11 +1,9 @@
-# TAG = p_plic_claim
-# Listed in program/sequence_tag_local: needs this repo's vhd/IP_PLIC.vhd (acknowledge on a claim read only) and vhd/IP_CLINT.vhd (mtimecmp reset: with the kit's, MTIP is pending from boot and mip reads 0x880); fails with the course kit's.
-# PLIC claim register (0x0C200004) rules, checked by polling (MIE = 0):
-#  - a READ claims: it returns the source ID and clears that pending bit,
-#    exactly once per read;
-#  - a WRITE ("complete") is accepted and ignored;
-#  - only enabled sources can be claimed, so the claim register is non-zero
-#    exactly when MEIP (mip bit 11) is set.
+# TAG = plic_claim
+# Rules of the PLIC claim register, checked by polling (MIE = 0):
+#  - a read returns the source ID and clears that pending bit, once per read;
+#  - a write ("complete") is accepted and ignored;
+#  - only enabled sources can be claimed, so the register is non-zero exactly
+#    when MEIP (mip bit 11) is set.
     .text
     lui   x2, 0x0c002           # 0x0C002000 = enable register
     addi  x1, x0, 4

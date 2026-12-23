@@ -1,7 +1,6 @@
 # TAG = lb_sign
-# LB loads one byte and SIGN-extends it from its bit 7; LBU zero-extends it.
-# Every byte lane (address offset 0, 1, 2, 3) is read once with bit 7 set and
-# once with bit 7 clear, because each lane has its own hardware path.
+# Each byte lane has its own hardware path, so every address offset (0 to 3) is
+# read once with bit 7 set and once with bit 7 clear.
     .text
     la    x1, data
     lb    x31, 0(x1)           # lane 0 = 80: FFFFFF80

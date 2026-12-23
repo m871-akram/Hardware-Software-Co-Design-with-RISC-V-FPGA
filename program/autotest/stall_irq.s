@@ -1,18 +1,13 @@
-# TAG = g_stall_irq
-# Listed in program/sequence_tag_local: needs this repo's vhd/bench/tb_autotest.vhd (its DDR test device and ddr_busy); fails with the course kit's.
-# An interrupt that becomes pending while the CPU waits on a store to the
-# DDR (mem_busy = '1', CPU_PC state S_ecriture_Mem) is taken only once that
-# store is done: the store is made exactly once, and mepc is the instruction
-# after it. The DDR test device of tb_autotest stands in for PROC_AXI:
-# registers at 0x8000_0800 (COUNT +0, DROPS +4, CTRL +0xC), log of the
-# stores taken at 0x8000_0C00 (data) and 0x8000_0E00 (byte offset).
-# CTRL = 300 makes the device busy for 300 cycles after each store taken,
-# so the second store waits about 280 cycles; the CLINT timer fires about
-# 100 cycles after the first store, in the middle of that wait (a wide margin
-# on both sides, so small changes in CPU timing cannot move it out).
+# TAG = stall_irq
+# An interrupt that arrives while a store waits for the DDR (mem_busy = 1) is
+# taken only after that store: made exactly once, and mepc is the instruction
+# after it. The DDR test device of tb_autotest (registers at 0x8000_0800: COUNT
+# +0, DROPS +4, CTRL +0xC; log of stores: data +0x400, byte offset +0x600) stays
+# busy 300 cycles after store 1, so store 2 waits about 280 cycles. The timer
+# fires about 100 cycles after store 1, with a wide margin on both sides.
     .text
     la    x1, handler
-    csrrw x0, mtvec, x1        # trap vector
+    csrrw x0, mtvec, x1
     lui   x2, 0x02004          # x2 = mtimecmp (low word at +0, high word at +4)
     addi  x3, x0, -1
     sw    x3, 4(x2)            # high = FFFFFFFF: no match while we program it
@@ -44,7 +39,7 @@ done:
 handler:
     addi  x3, x0, -1
     sw    x3, 4(x2)            # disarm the timer (high = FFFFFFFF)
-    csrrs x5, mepc, x0         # x5 = mepc
+    csrrs x5, mepc, x0
     la    x4, after
     sub   x31, x5, x4          # 00000000: mepc == after (the store is done)
     lw    x11, -8(x6)          # x11 = mtime now

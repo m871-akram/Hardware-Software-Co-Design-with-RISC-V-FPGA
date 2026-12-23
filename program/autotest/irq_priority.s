@@ -1,10 +1,7 @@
-# TAG = m_irq_priority
-# Listed in program/sequence_tag_local: needs this repo's vhd/IP_CLINT.vhd (cause codes 7 and 11, mtimecmp reset); fails with the course kit's.
-# When the external (PLIC) and the timer (CLINT) interrupts are both pending
-# and enabled, the external one is taken first (RISC-V priority order
-# MEI > MSI > MTI; IP_CLINT picks the cause). Here both are made pending
-# with mstatus.MIE = 0, then MIE is set: the first trap must report
-# mcause = 8000000B (external), the second one 80000007 (timer).
+# TAG = irq_priority
+# With the external (PLIC) and timer (CLINT) interrupts both pending, IP_CLINT
+# reports the external one first (RISC-V order: MEI, MSI, MTI). Both are made
+# pending with MIE = 0, then MIE is set: mcause is 8000000B, then 80000007.
     .text
     la    x1, handler
     csrrw x0, mtvec, x1

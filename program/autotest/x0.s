@@ -1,7 +1,6 @@
 # TAG = x0
-# x0 is hardwired to zero: every write to it is thrown away and every read
-# gives 0. Each block writes x0 through a different path (ALU immediate, LUI,
-# ALU register, JAL link, load), then reads it back through rs1 and rs2.
+# Each block writes x0 through another path (ALU immediate, LUI, ALU register,
+# JAL link, load), then reads it back as 0 through rs1 or rs2.
     .text
     addi  x0, x0, 5            # ALU-immediate write
     addi  x31, x0, 1           # 0 + 1: 00000001

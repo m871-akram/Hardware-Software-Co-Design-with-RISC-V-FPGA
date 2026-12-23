@@ -1,19 +1,12 @@
 # TAG = csr_unknown
-# Listed in program/sequence_tag_local: the course does not say what a CSR instruction does with a CSR number annex F.3 does not list; restarting (section 3.1) is this repo's reading, and a processor that ignores it fails here.
-# This CPU has six CSRs (course appendix F.3): mstatus 0x300, mie 0x304,
-# mtvec 0x305, mepc 0x341, mcause 0x342 and mip 0x344. A CSR instruction that
-# names any other CSR is unimplemented: it must restart the program at 0x1000
-# (§3.1) and write nothing (neither rd nor a CSR).
-# Old bug: an unknown CSR silently read mepc and dropped the write.
-#
+# The course lists six CSRs (annex F.3) and leaves the others open. Here a CSR
+# instruction on any other number is unimplemented: it restarts the program at
+# 0x1000 (§3.1) and writes neither rd nor a CSR.
 # Registers survive a restart (S_Error/S_Init only reload PC), so x10 counts
-# the passes. Pass k writes k to x31, then runs check k:
-#   check 0   : the six real CSRs must NOT restart       -> 5AFE0000
-#   check 1-6 : one unknown CSR each, one per CSR instruction form, each must
-#               restart. rd = x31, so a wrongly executed read shows up as an
-#               extra x31 value (00BAD000 is mepc, what the old CPU returned)
-#   check 7   : every unknown CSR restarted              -> 600D0000
-# A check that does not restart falls into 'escaped'      -> E5C00000
+# the passes: 0 reads the six CSRs, which must not restart (5AFE0000); 1 to 6
+# try one unknown CSR each, with the six CSR instructions; 7 ends (600D0000).
+# rd = x31, so a read that runs shows as an extra value: 00BAD000, because
+# CSR_sel defaults to mepc. A check that does not restart writes E5C00000.
     .text
 start:
     addi  x31, x10, 0           # pass number: 0, 1, 2, ...

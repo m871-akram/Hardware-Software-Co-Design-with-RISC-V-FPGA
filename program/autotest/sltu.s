@@ -1,7 +1,6 @@
 # TAG = sltu
-# SLTU rd, rs1, rs2 : rd <- 1 if rs1 < rs2 as UNSIGNED numbers, else 0.
-# The operands are chosen so that the signed order differs from the unsigned
-# one: a CPU that compares signed (like SLT) gets the opposite answer.
+# The operands' signed and unsigned orders differ: a signed comparison (SLT)
+# fails on the lines that show its answer.
     .text
     li    x1, 0xFFFFF000       # huge unsigned, but negative when signed
     li    x2, 1

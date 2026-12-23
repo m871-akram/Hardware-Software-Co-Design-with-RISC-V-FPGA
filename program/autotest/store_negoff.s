@@ -1,8 +1,6 @@
 # TAG = store_negoff
-# Store offsets are 12-bit SIGNED immediates (S-type: imm[11:5] in bits 31..25,
-# imm[4:0] in bits 11..7, sign = bit 31). A negative offset must reach BELOW
-# the base register. Every store below uses a negative offset; the loads that
-# check them use offsets >= 0, so they do not depend on what is tested.
+# Every store uses a negative offset; the loads that check them use offsets
+# >= 0, so they do not depend on what is tested.
     .text
     la    x2, buf_end          # base register points just past the buffer
     li    x1, 0x12345678
