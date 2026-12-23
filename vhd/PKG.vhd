@@ -311,6 +311,9 @@ package PKG is
             mem_dataout : out w32;
             mem_we      : out std_logic;
             mem_ce      : out std_logic;
+            -- '1': the addressed slave cannot take a store now; a store
+            -- waits (mem_ce = mem_we = '0') until it drops (loads ignore it)
+            mem_busy    : in  std_logic := '0';
 
             -- Debug interface
             pout        : out w32;
@@ -331,7 +334,10 @@ package PKG is
 
             -- PC to PC interface
             cmd    : out PO_cmd;
-            status : in  PO_status
+            status : in  PO_status;
+
+            -- Store back-pressure from the memory bus (see CPU)
+            mem_busy : in std_logic := '0'
         );
     end component CPU_PC;
 

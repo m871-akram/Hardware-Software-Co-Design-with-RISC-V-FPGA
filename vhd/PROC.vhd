@@ -148,7 +148,9 @@ architecture structural of PROC is
 
             ddr_axi_addr : in std_logic_vector( 31 downto 0);
             ddr_din : in std_logic_vector(31 downto 0);
-            ddr_we : in std_logic
+            ddr_we : in std_logic;
+            -- '1': PROC_AXI's store FIFO is full, a DDR store must wait
+            ddr_busy : out std_logic
     );
     end component PS_Link;
 
@@ -212,6 +214,10 @@ architecture structural of PROC is
 
     constant BUS_N_SLAVE : integer := 6;
 
+    -- DDR framebuffer (bus slave 5)
+    constant DDR_BASE : waddr := X"8000_0000";
+    constant DDR_HIGH : waddr := X"8FFF_FFFF";
+
     signal bus_ce, bus_we : unsigned ( 0 to BUS_N_SLAVE-1 ) ;
     signal bus_datai      : w32_vec  ( 0 to BUS_N_SLAVE-1 ) ;
 
@@ -236,6 +242,8 @@ architecture structural of PROC is
     signal hdmi_reset_mem : std_logic;
     signal hdmi_reset_mem_ack : std_logic;
     signal ddr_we : std_logic;
+    signal ddr_busy : std_logic;   -- PROC_AXI's store FIFO is full
+    signal mem_busy : std_logic;   -- the same, for a store to the DDR range only
     signal counter : integer;
     signal ddr_addr_s : unsigned(31 downto 0);
     signal addr : unsigned(31 downto 0);
@@ -354,11 +362,19 @@ begin
             mem_dataout => mem_dataout,
             mem_we      => mem_we,
             mem_ce      => mem_ce,
+            mem_busy    => mem_busy,
 
             -- Debug Interface
             pout        => pout,
             pout_valid  => open
         );
+
+    -- Store back-pressure: a store to the DDR waits (CPU_PC, S_ecriture_Mem)
+    -- while PROC_AXI's store FIFO is full; stores to the other slaves never
+    -- wait, and the CPU ignores mem_busy for loads and fetches. During the
+    -- wait mem_addr stays on the store address (AD), so this decode holds.
+    mem_busy <= ddr_busy when mem_addr >= DDR_BASE and mem_addr <= DDR_HIGH
+                else '0';
 
     -- MEM_PROG led sw&push timer PLIC CLINT
     C_bus : PROC_bus
@@ -368,8 +384,8 @@ begin
             -- A MODIFIER
             -- Slave    0             1             2             3              4             5
             -- Name     RAM prog  |   IP led    |   IP pin    |   IP PLIC   |   IP_CLINT   |   DDR
-            BASE => ( X"0000_1000", X"3000_0000", X"3000_0008", X"0C00_0000", X"0200_0000", X"8000_0000"),
-            HIGH => ( X"0000_8FFF", X"3000_0004", X"3000_0008", X"1000_0000", X"0200_C000", X"8FFF_FFFF")
+            BASE => ( X"0000_1000", X"3000_0000", X"3000_0008", X"0C00_0000", X"0200_0000", DDR_BASE),
+            HIGH => ( X"0000_8FFF", X"3000_0004", X"3000_0008", X"1000_0000", X"0200_C000", DDR_HIGH)
         )
         port map (
             -- Clock/Reset
@@ -555,7 +571,8 @@ begin
 
             ddr_din => std_logic_vector(mem_dataout),
             ddr_we => bus_we(5),
-            ddr_axi_addr => std_logic_vector(ddr_addr_s)
+            ddr_axi_addr => std_logic_vector(ddr_addr_s),
+            ddr_busy => ddr_busy
         );
 
     ddr_addr_s <= "0000" & mem_addr(27 downto 0);

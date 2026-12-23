@@ -47,10 +47,17 @@ architecture behavior of tb_autotest is
     signal mcause   : w32 ;
 
     -- Signals: BUS Interface
-    constant BUS_N_SLAVE : integer := 3;
+    constant BUS_N_SLAVE : integer := 4;
 
     signal bus_ce, bus_we : unsigned ( 0 to BUS_N_SLAVE-1 ) ;
     signal bus_datai      : w32_vec  ( 0 to BUS_N_SLAVE-1 ) ;
+
+    -- DDR-like test device (slave 3, see C_DDR_TEST below), at the address
+    -- of the DDR framebuffer in PROC.vhd
+    constant DDRT_BASE : waddr := X"8000_0000";
+    constant DDRT_HIGH : waddr := X"8000_0FFF";
+    signal mem_busy    : std_logic ;
+    signal ddrt_busy   : std_logic ;
 
     -- Signals: Debug bus
     signal pout_value : w32 ;
@@ -267,6 +274,7 @@ begin
             mem_dataout => mem_dataout,
             mem_we      => mem_we,
             mem_ce      => mem_ce,
+            mem_busy    => mem_busy,
 
             -- Debug interface
             pout        => pout_value,
@@ -279,10 +287,10 @@ begin
             -- Bus configuration
             N_SLAVE => BUS_N_SLAVE,
             -- A MODIFIER
-            -- Slave    0             1              2
-            -- Name     RAM prog  |   IP PLIC   |   IP_CLINT
-            BASE => ( X"0000_1000", X"0C00_0000", X"0200_0000"),
-            HIGH => ( X"0000_2FFF", X"1000_0000", X"0200_C000")
+            -- Slave    0             1              2              3
+            -- Name     RAM prog  |   IP PLIC   |   IP_CLINT   |  DDR test device
+            BASE => ( X"0000_1000", X"0C00_0000", X"0200_0000",  DDRT_BASE),
+            HIGH => ( X"0000_2FFF", X"1000_0000", X"0200_C000",  DDRT_HIGH)
         )
         port map (
             -- Clock/Reset
@@ -378,5 +386,101 @@ begin
             we     => bus_we(2),
             ce     => bus_ce(2)
         );
+
+    -- DDR-like test device (slave 3) --------------------------------------
+    -- Stands in for the DDR store path of PROC.vhd (PS_Link / PROC_AXI) to
+    -- test the CPU's store back-pressure (mem_busy), e.g. ddr_stall.s.
+    -- After each store it takes, the device is busy for a few cycles, like
+    -- PROC_AXI's store FIFO when it is full; a store offered while it is
+    -- busy is LOST (as it would be in hardware) and counted in DROPS.
+    -- As in PROC.vhd, mem_busy is the device's busy, only for addresses of
+    -- the device (stores elsewhere never wait); the CPU must ignore it for
+    -- loads.
+    --   0x8000_0000-07FF  W  store sink: each store taken is logged in order
+    --   0x8000_0800       R  COUNT: stores taken
+    --   0x8000_0804       R  DROPS: stores offered while busy (lost)
+    --   0x8000_0808       R  PROBE: 1 if the device was busy when this load
+    --                        was made, else 0
+    --   0x8000_080C       RW CTRL: busy cycles after each store; 0 (reset
+    --                        value) = built-in pattern 5,2,9,4,13,0,7,20
+    --   0x8000_0C00+4i    R  LOG_DATA(i): data of the i-th store (i < 64)
+    --   0x8000_0E00+4i    R  LOG_ADDR(i): byte offset of the i-th store
+    mem_busy <= ddrt_busy when mem_addr >= DDRT_BASE and mem_addr <= DDRT_HIGH
+                else '0';
+
+    C_DDR_TEST : process (clk)
+        type log_t is array (0 to 63) of w32;
+        type pat_t is array (0 to 7) of natural;
+        constant PATTERN : pat_t := (5, 2, 9, 4, 13, 0, 7, 20);
+        variable log_data, log_addr : log_t := (others => w32_zero);
+        variable n_st, n_drop : natural := 0;
+        variable ctrl         : natural := 0;
+        variable busy_cnt     : natural := 0;   -- busy cycles left
+        variable was_busy     : boolean;        -- busy in the cycle that just ended
+        variable off          : natural;
+        variable d            : w32;
+    begin
+        if rising_edge(clk) then
+            if rst = '1' then
+                log_data := (others => w32_zero);
+                log_addr := (others => w32_zero);
+                n_st     := 0;
+                n_drop   := 0;
+                ctrl     := 0;
+                busy_cnt := 0;
+                bus_datai(3) <= w32_zero;
+            else
+                off := to_integer(mem_addr(11 downto 0));
+                was_busy := busy_cnt > 0;
+                if busy_cnt > 0 then
+                    busy_cnt := busy_cnt - 1;
+                end if;
+                if bus_ce(3) = '1' and bus_we(3) = '1' then
+                    -- store
+                    if was_busy then
+                        n_drop := n_drop + 1;           -- lost: offered while busy
+                    elsif off < 16#800# then
+                        if n_st < 64 then
+                            log_data(n_st) := mem_dataout;
+                            log_addr(n_st) := to_unsigned(off, 32);
+                        end if;
+                        if ctrl /= 0 then
+                            busy_cnt := ctrl;
+                        else
+                            busy_cnt := PATTERN(n_st mod 8);
+                        end if;
+                        n_st := n_st + 1;
+                    elsif off = 16#80C# then
+                        ctrl := to_integer(mem_dataout(15 downto 0));
+                    end if;
+                end if;
+                if bus_ce(3) = '1' and bus_we(3) = '0' then
+                    -- load (registered data, read latency 1 like RAM32)
+                    d := w32_zero;
+                    if off = 16#800# then
+                        d := to_unsigned(n_st, 32);
+                    elsif off = 16#804# then
+                        d := to_unsigned(n_drop, 32);
+                    elsif off = 16#808# then
+                        if was_busy then
+                            d := to_unsigned(1, 32);
+                        end if;
+                    elsif off = 16#80C# then
+                        d := to_unsigned(ctrl, 32);
+                    elsif off >= 16#C00# and off < 16#D00# then
+                        d := log_data((off - 16#C00#) / 4);
+                    elsif off >= 16#E00# and off < 16#F00# then
+                        d := log_addr((off - 16#E00#) / 4);
+                    end if;
+                    bus_datai(3) <= d;
+                end if;
+            end if;
+            if busy_cnt > 0 then
+                ddrt_busy <= '1';
+            else
+                ddrt_busy <= '0';
+            end if;
+        end if;
+    end process C_DDR_TEST;
 
 end architecture;

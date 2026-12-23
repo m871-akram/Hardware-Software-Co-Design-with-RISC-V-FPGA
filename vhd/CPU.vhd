@@ -31,6 +31,9 @@ entity CPU is
         mem_dataout : out w32 ;
         mem_we      : out std_logic ;
         mem_ce      : out std_logic ;
+        -- '1': the addressed slave cannot take a store now; a store
+        -- waits (mem_ce = mem_we = '0') until it drops (loads ignore it)
+        mem_busy    : in  std_logic := '0' ;
 
         -- Debug interface
         pout        : out w32 ;
@@ -55,7 +58,10 @@ begin
 
             -- PC to PO interface
             cmd    => cmd,
-            status => status
+            status => status,
+
+            -- Store back-pressure
+            mem_busy => mem_busy
     );
 
 

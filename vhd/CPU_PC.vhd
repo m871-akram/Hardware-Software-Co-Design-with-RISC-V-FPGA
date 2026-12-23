@@ -15,7 +15,10 @@ entity CPU_PC is
         rst    : in  std_logic ;
         -- Interface PC to PO
         cmd    : out PO_cmd ;
-        status : in  PO_status
+        status : in  PO_status ;
+        -- Store back-pressure: '1' = the addressed slave cannot take a
+        -- store now (S_ecriture_Mem waits). Loads and fetches ignore it.
+        mem_busy : in std_logic := '0'
     );
 end entity;
 
@@ -104,7 +107,7 @@ begin
         end if;
     end process FSM_synchrone;
 
-    FSM_comb : process (state_q, status)
+    FSM_comb : process (state_q, status, mem_busy)
     begin
         -- Valeurs par défaut de cmd à définir selon les préférences de chacun
         cmd.ALU_op            <= ALU_minus;          
@@ -787,9 +790,9 @@ begin
                 state_d <= S_ecriture_Mem;
 
             when S_ecriture_Mem =>
+                -- L'adresse (AD) et la donnée (rs2) restent sur le bus
+                -- pendant toute l'attente : mem_busy dépend de l'adresse.
                 cmd.ADDR_sel <= ADDR_from_ad;
-                cmd.mem_ce <= '1';
-                cmd.mem_we <= '1';
                 if status.IR(14 downto 12) = "010" then      -- SW
                     cmd.RF_SIZE_sel <= RF_SIZE_word;
                 elsif status.IR(14 downto 12) = "000" then   -- SB
@@ -797,7 +800,16 @@ begin
                 elsif status.IR(14 downto 12) = "001" then   -- SH
                     cmd.RF_SIZE_sel <= RF_SIZE_half;
                 end if;
-                state_d <= S_Pre_Fetch;
+                if mem_busy = '1' then
+                    -- L'esclave (FIFO d'écriture DDR pleine) ne peut pas
+                    -- prendre l'écriture : on attend, sans mem_ce/mem_we,
+                    -- sinon l'écriture serait perdue.
+                    state_d <= S_ecriture_Mem;
+                else
+                    cmd.mem_ce <= '1';
+                    cmd.mem_we <= '1';
+                    state_d <= S_Pre_Fetch;
+                end if;
 
             ---------- Instructions d'accès aux CSR ----------
             when S_IT =>

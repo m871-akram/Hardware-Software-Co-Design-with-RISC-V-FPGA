@@ -89,7 +89,6 @@ WFLAGS="$STD --work=work --workdir=$WD/work -P$WD/unisim -P$WD/xpm"
 "$GHDL" -a $WFLAGS vhd/hdmi/HDMI_ENV.vhd
 
 # AXI
-"$GHDL" -a $WFLAGS vhd/axi/PROC_AXI_Master.vhd
 "$GHDL" -a $WFLAGS vhd/axi/PROC_AXI.vhd
 
 # PS_Link simulation stub (must precede PROC.vhd)
