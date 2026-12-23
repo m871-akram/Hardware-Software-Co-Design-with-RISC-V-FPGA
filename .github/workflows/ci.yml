@@ -1,0 +1,78 @@
+# On every push and pull request: the autotests and unit benches on GHDL, then two
+# quick checks (mutation table, game logic). The logs are the artifact "test-logs".
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Autotests + unit benches (GHDL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        # "bash -eo pipefail": a failure inside "cmd | tee log" fails the step
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install the RISC-V bare-metal toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
+
+      # v6.1.0 has builds for Ubuntu 24.04 and 26.04 only: when ubuntu-latest moves
+      # to a newer one, take a GHDL release built for it
+      - name: Install GHDL
+        uses: ghdl/setup-ghdl@v1
+        with:
+          version: v6.1.0
+          backend: llvm
+
+      - name: Show tool versions, choose the cache and log folders
+        id: setup
+        run: |
+          ghdl --version
+          riscv64-unknown-elf-gcc --version
+          make --version
+          echo "CEP_TMP_DIR=$RUNNER_TEMP/.CEPcache" >> "$GITHUB_ENV"
+          echo "LOG_DIR=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/logs/unit"
+
+      - name: Autotests (program/sequence_tag and program/sequence_tag_local)
+        run: bash scripts/run_autotest.sh 2>&1 | tee "$LOG_DIR/autotest.log"
+
+      # the next steps also run when a test failed, so that one run reports them all
+      - name: Unit benches (vhd/bench/unit)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/run_unit_tests.sh 2>&1 | tee "$LOG_DIR/unit_tests.log"
+
+      - name: Mutation table still matches the VHDL
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: python3 scripts/mutation/mutate.py --check
+
+      - name: Space Invaders game logic on the host
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash scripts/invaders_host/run.sh
+
+      # per test: inputs, expected and obtained x31 values (.test), verdict (.res)
+      - name: Collect per-test results
+        if: ${{ always() && steps.setup.outcome == 'success' }}
+        run: |
+          cp -r "$CEP_TMP_DIR/sim" "$LOG_DIR/autotest" || true
+          cp ghdl_work/unit/*/*.log "$LOG_DIR/unit/" || true
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs
+          path: ${{ runner.temp }}/logs
+          if-no-files-found: warn

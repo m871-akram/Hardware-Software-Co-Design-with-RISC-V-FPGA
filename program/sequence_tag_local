@@ -1,0 +1,26 @@
+# Tests that can fail on the staff's own processors, peripherals and bench, so
+# they stay out of sequence_tag, the list the course's validation tool runs there
+# (annex A.2.2). scripts/run_autotest.sh and CI run both lists.
+
+# Need this repo's IP_CLINT (RISC-V cause codes, mtimecmp reset value)
+MCAUSE_TIMER
+MCAUSE_EXT
+TIMER_BOOT
+TIMER_CMP
+IRQ_PRIORITY
+# Needs this repo's IP_PLIC (acknowledge on a claim read only)
+PLIC_LOST
+# Need both: they read the whole mip, and with the kit's IP_CLINT MTIP is pending
+# from boot
+PLIC_CLAIM
+PLIC_DESYNC
+PLIC_TWO
+# Need the DDR test device of this repo's tb_autotest
+DDR_STALL
+STALL_IRQ
+# Choices of this CPU: FENCE is a no-op (not in the course's instruction list, so
+# a course CPU restarts on it), an unknown CSR restarts the program, and mcause is
+# written in step with the cause it copies
+FENCE
+CSR_UNKNOWN
+MCAUSE_WINDOW

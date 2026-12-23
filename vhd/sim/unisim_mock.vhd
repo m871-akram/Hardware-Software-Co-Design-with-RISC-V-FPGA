@@ -1,19 +1,9 @@
--- =============================================================================
--- unisim_mock.vhd
--- Simulation stubs for Xilinx Unisim primitives needed by this design.
--- Compile as library 'unisim':
---   ghdl -a --std=08 --work=unisim --workdir=ghdl_work/unisim vhd/sim/unisim_mock.vhd
--- =============================================================================
-
--- ---------------------------------------------------------------------------
--- Package vcomponents: component declarations (mirrors the real unisim pkg)
--- ---------------------------------------------------------------------------
+-- Simulation stand-ins for the Xilinx primitives of this design (library unisim).
 library ieee;
 use ieee.std_logic_1164.all;
 
 package vcomponents is
 
-    -- Mixed-Mode Clock Manager
     component MMCME2_BASE is
         generic (
             CLKFBOUT_MULT_F  : real    := 5.0;
@@ -39,7 +29,6 @@ package vcomponents is
         );
     end component MMCME2_BASE;
 
-    -- Global clock buffer
     component BUFG is
         port (
             I : in  std_logic;
@@ -47,7 +36,6 @@ package vcomponents is
         );
     end component BUFG;
 
-    -- Differential output buffer
     component OBUFDS is
         generic (
             IOSTANDARD : string := "LVDS_25"
@@ -59,7 +47,6 @@ package vcomponents is
         );
     end component OBUFDS;
 
-    -- Output serializer/deserializer (10-bit DDR, used by HDMI TMDS)
     component OSERDESE2 is
         generic (
             DATA_RATE_OQ   : string  := "DDR";
@@ -101,11 +88,7 @@ package vcomponents is
 end package vcomponents;
 
 
--- ---------------------------------------------------------------------------
--- MMCME2_BASE entity+architecture
--- Mock: all clock outputs follow CLKIN1 directly (no division/multiplication).
--- LOCKED asserts '1' after 100 ns, simulating DCM lock time.
--- ---------------------------------------------------------------------------
+-- Every clock output follows CLKIN1: no multiplication, division or phase shift.
 library ieee;
 use ieee.std_logic_1164.all;
 
@@ -136,17 +119,11 @@ end entity MMCME2_BASE;
 
 architecture sim of MMCME2_BASE is
 begin
-    -- Pass the input clock through to all outputs unchanged.
-    -- In hardware these would be phase-shifted/divided; in simulation
-    -- we just need the CPU to receive a valid clock signal.
     CLKOUT0  <= CLKIN1;
     CLKOUT1  <= CLKIN1;
     CLKOUT2  <= CLKIN1;
     CLKFBOUT <= CLKIN1;
 
-    -- Assert LOCKED after a short simulated lock period.
-    -- PROC.vhd holds CPU reset while LOCKED='0', so this
-    -- adds a brief startup delay before the processor runs.
     lock_p : process
     begin
         LOCKED <= '0';
@@ -157,9 +134,6 @@ begin
 end architecture sim;
 
 
--- ---------------------------------------------------------------------------
--- BUFG entity+architecture: simple combinatorial wire
--- ---------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 
@@ -176,9 +150,6 @@ begin
 end architecture sim;
 
 
--- ---------------------------------------------------------------------------
--- OBUFDS entity+architecture: differential output stub
--- ---------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
 
@@ -200,10 +171,7 @@ begin
 end architecture sim;
 
 
--- ---------------------------------------------------------------------------
--- OSERDESE2 entity+architecture: TMDS serialiser stub
--- We never need real TMDS output in simulation; just forward D1.
--- ---------------------------------------------------------------------------
+-- Forwards D1 only: no serialization.
 library ieee;
 use ieee.std_logic_1164.all;
 
@@ -247,7 +215,7 @@ end entity OSERDESE2;
 
 architecture sim of OSERDESE2 is
 begin
-    OQ        <= D1;   -- forward first data bit as a stub
+    OQ        <= D1;
     OFB       <= '0';
     TQ        <= '0';
     TFB       <= '0';

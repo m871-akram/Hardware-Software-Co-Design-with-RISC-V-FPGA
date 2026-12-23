@@ -1,5 +1,4 @@
 ## Parameters
-#PROG ?= lui # no more default value here
 TOP  ?= PROC
 TIME ?= 10000ns
 VERB ?= 0
@@ -12,6 +11,9 @@ LOG ?= log
 
 ## Main rule
 all: help
+
+# A failed recipe must not leave a half-written target (e.g. a truncated .mem)
+.DELETE_ON_ERROR:
 
 ## Directories
 include config/directory.mk
@@ -93,16 +95,18 @@ realclean:
 	@$(MAKE) -s -f $(SYNTHESIS_MK) realclean
 	@$(MAKE) -s -f $(SIMULATION_MK) realclean
 
-## --- GHDL simulation targets ---
+## GHDL simulation
 
-CC_SIM      := $(if $(wildcard /usr/bin/riscv64-unknown-elf-gcc),/usr/bin/riscv64-unknown-elf-gcc,/opt/homebrew/bin/riscv64-unknown-elf-gcc)
-OBJDUMP_SIM := $(if $(wildcard /usr/bin/riscv64-unknown-elf-objdump),/usr/bin/riscv64-unknown-elf-objdump,/opt/homebrew/bin/riscv64-unknown-elf-objdump)
+# Same toolchain as config/compile_RISCV.mk (TOOLCHAIN_DIR from directory.mk)
+CC_SIM      := $(TOOLCHAIN_DIR)/riscv64-unknown-elf-gcc
+OBJDUMP_SIM := $(TOOLCHAIN_DIR)/riscv64-unknown-elf-objdump
 OBTOMEM     := bin/objtomem.awk
 
-CFLAGS_SIM  := -Os -march=rv32i -mabi=ilp32 -mcmodel=medany \
+# Same target as config/compile_RISCV.mk: RV32I + Zicsr, soft-float ABI
+CFLAGS_SIM  := -Os -march=rv32i_zicsr -mabi=ilp32 -mcmodel=medany \
                -ffunction-sections -fdata-sections \
                -fno-builtin \
-               -DENV_FPGA=1 -DENV_SIM=1 \
+               -DENV_SIM=1 \
                -Iprogram/invaders
 
 LDFLAGS_SIM := -nostartfiles -nodefaultlibs \
@@ -112,17 +116,23 @@ LDFLAGS_SIM := -nostartfiles -nodefaultlibs \
 # Compile Space Invaders for GHDL simulation (320x240, fast timer, no libfemto)
 compile_invaders_sim: mem/invaders_sim.mem
 
+# The last line is this program's BUILD_DEPS (see config/compile_RISCV.mk)
 mem/invaders_sim.elf: program/invaders/invaders.c program/invaders/invaders.h \
-                      program/invaders/cep_platform.h config/invaders_sim.ld
+                      program/invaders/cep_platform.h config/invaders_sim.ld \
+                      Makefile config/directory.mk $(wildcard config/local.mk)
 	@mkdir -p mem
 	$(CC_SIM) $(CFLAGS_SIM) $(LDFLAGS_SIM) \
 	    -o $@ program/invaders/invaders.c -lgcc
 
-mem/invaders_sim.mem: mem/invaders_sim.elf
+mem/invaders_sim.mem: mem/invaders_sim.elf $(OBTOMEM)
 	$(OBJDUMP_SIM) --section=.text --section=.data --section=.rodata \
 	               --section=.bss --section=.sdata -s $< \
 	    | awk -f $(OBTOMEM) > $@
 	@echo "Generated $@ (size: $$(wc -l < $@) lines)"
+
+# Print a make variable (scripts/run_autotest.sh asks for SIM_DIR)
+print-%:
+	@echo '$($*)'
 
 # Help message
 help:
@@ -144,6 +154,6 @@ help:
 	@echo "  SEQUENCE=<seq>  Définit une séquence de tests pour autotest."
 	@echo ""
 	@echo "Exemples:"
-	@echo "make simulation PROG=counter TIME=1000ns"
-	@echo "make autotest SEQUENCE=program/sequence_test0"
+	@echo "make simulation PROG=compteur TIME=1000ns"
+	@echo "make autotest SEQUENCE=program/sequence_tag"
 	@echo ""

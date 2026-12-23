@@ -14,7 +14,7 @@ typedef struct object_t {
    int dx, dy;
    uint32_t *pattern;
    uint32_t color;
-   uint32_t bg[OBJECT_SIZE][OBJECT_SIZE];           /* background */
+   uint32_t bg[OBJECT_SIZE][OBJECT_SIZE]; /* background */
    int ax, ay;
 } object_t;
 
@@ -25,17 +25,11 @@ typedef struct state_t {
    int next_state;
 } state_t;
 
-/*
- * definition of functions' prototype
- * ---------------------------------------------------------------------------
- */
-int  read_pixel(int x, int y);
 void write_pixel_scaling(int pixel, int x, int y);
 void clear_screen(uint32_t color);
 void initialize(void);
 void display_pattern_line(uint32_t m, int x, int y, uint32_t color);
 void display_pattern(uint32_t pattern[OBJECT_SIZE], int x, int y, uint32_t color);
 void display_sprite(object_t *object);
-void display_timer(void);
 
-#endif                          /* __SPRITE_H__ */
+#endif /* __SPRITE_H__ */

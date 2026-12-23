@@ -1,141 +1,68 @@
-# Hardware-Software Co-Design — RISC-V on FPGA
+# A RISC-V processor that runs Space Invaders
 
-Custom RV32I processor implemented in VHDL on a Xilinx Zynq-7000 FPGA. Two-stage CPU with interrupts, memory-mapped peripherals, HDMI output, and a full autotest suite — runnable without Vivado via GHDL.
+[![CI](https://github.com/m871-akram/Hardware-Software-Co-Design-with-RISC-V-FPGA/actions/workflows/ci.yml/badge.svg)](https://github.com/m871-akram/Hardware-Software-Co-Design-with-RISC-V-FPGA/actions/workflows/ci.yml)
 
-## Space Invaders on custom silicon
+A multi-cycle RV32I + Zicsr processor in VHDL for the Zybo board (Zynq xc7z010), written for Ensimag's
+CEP course, where the goal is a CPU that can run a graphical program on a screen.
 
-![Space Invaders simulation](frames/invaders.gif)
+<img src="frames/invaders.gif" width="320" alt="Space Invaders, drawn by the simulated processor">
 
-`C source → RISC-V .mem → GHDL simulation → VRAM log → PNG frames → GIF`
+The picture is what the game wrote to the framebuffer while GHDL simulated the processor running it, for
+0.1 s at 320×240 and with the game's waits 1000 times shorter (the board build is 1280×720 over HDMI). 79
+assembly tests and 12 VHDL benches check the design. To check the tests, a script injects 73 small bugs into
+the VHDL, one at a time: all 73 are caught.
 
-```bash
-make compile_invaders_sim      # 1. compile for simulation
-bash scripts/run_sim.sh        # 2. run GHDL (captures ~25 frames)
-python3 scripts/render_frames.py  # 3. render frames/invaders.gif
-```
+## Run it
 
-## Prerequisites
+You need GHDL 6, a `riscv64-unknown-elf` GCC and Python 3.10 or later. For GHDL, unpack a
+[release](https://github.com/ghdl/ghdl/releases) and add its `bin` folder to your `PATH`; on macOS, unpack
+it with `tar`, not with Finder, or Gatekeeper may block it. For GCC,
+`brew install riscv-software-src/riscv/riscv-gnu-toolchain` on macOS, or
+`apt install gcc-riscv64-unknown-elf python3-venv` on Ubuntu 24.04 or later.
 
-| Tool | Notes |
-|------|-------|
-| Xilinx Vivado 2019.1 | source `settings64.sh` before use |
-| `riscv32-unknown-elf-*` GCC | `-march=rv32i -mabi=ilp32` |
-| GHDL | `brew install ghdl` — Vivado-free simulation |
-
-Target FPGA: `xc7z010clg400-1`
-
-## Build
-
-`PROG=<name>` is always required — there is no default target.
+The 79 tests (20 seconds), the 12 benches (2 minutes) and the 73 injected bugs (12 minutes on 8 cores):
 
 ```bash
-make compile PROG=add                  # assemble to .mem
-make compile PROG=invaders LIB=libfemto  # C + libfemto
-make simulation PROG=add               # Vivado GUI sim
-make simulation_cli PROG=add TIME=5000ns  # CLI sim (default 10000ns)
-make synthesis PROG=compteur           # bitstream only
-make fpga PROG=chenillard_rotation     # compile → synth → program FPGA
-make autotest                          # RV32I tests (Vivado)
-bash scripts/run_autotest.sh           # RV32I tests (GHDL)
-make clean / realclean                 # clean artifacts
+bash scripts/run_autotest.sh
+bash scripts/run_unit_tests.sh
+bash scripts/mutation/run_mutants.sh -j 3
 ```
 
-**Key Makefile variables:** `PROG` (required), `LIB` (`libfemto` for C), `TIME` (sim duration), `TOP` (top entity, default `PROC`)
-
-## Architecture
-
-```
-PROC
-├── CPU
-│   ├── CPU_PC  — 37-state FSM (fetch / decode / execute)
-│   ├── CPU_PO  — ALU, register file, memory ops
-│   ├── CPU_CND — branch condition evaluator
-│   └── CPU_CSR — CSR registers (mstatus, mepc, mcause, mtvec…)
-├── RAM32       — 32 KB on-chip program memory
-├── PROC_bus    — memory-mapped peripheral interconnect
-└── Peripherals
-    ├── IP_PLIC   — Platform-Level Interrupt Controller
-    ├── IP_CLINT  — Core-Local Interruptor
-    ├── IP_LED    — LEDs, switches, debug port (x31 writes)
-    ├── IP_PIN    — push buttons
-    ├── IP_Timer  — programmable timer
-    └── HDMI      — AXI master + video encoder + TMDS
-```
-
-**Memory map**
-
-| Address | Region |
-|---------|--------|
-| `0x0000_1000` | 32 KB on-chip RAM |
-| `0x3000_0000` | memory-mapped peripherals |
-| `0x8000_0000` | 256 MB DDR3 (AXI, HDMI only) |
-
-All signals use strongly-typed VHDL enums defined in `vhd/PKG.vhd` — extend types there before adding new operations.
-
-## Autotests (49/49)
+The picture above (10 minutes):
 
 ```bash
-bash scripts/run_autotest.sh        # all tests
-bash scripts/run_autotest.sh add    # single test
+make compile_invaders_sim
+bash scripts/run_sim.sh --stop-time=100ms
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python scripts/render_frames.py
 ```
 
-Test format (`program/autotest/*.s`):
+On the board, with Vivado 2019.1 and its `settings64.sh` sourced: `make fpga PROG=compteur`, or
+`make fpga PROG=invaders LIB=libfemto` for the game, once `config/local.mk` gives the path of the course's
+libfemto (copy `config/local.mk.example`).
 
-```asm
-# TAG = add
-    lui x1, 0x12345
-    add x2, x1, x0
-    # max_cycle 50
-    # pout_start
-    # 00000000
-    # 12345000
-    # pout_end
-```
+## How it works
 
-`pout_start/pout_end` values are compared against `x31` debug writes; `max_cycle` sets the simulation timeout.
+There is no pipeline: one state machine (`vhd/CPU_PC.vhd`) takes each instruction through fetch, decode and
+execute in 3 to 5 cycles, and drives the datapath (`vhd/CPU_PO.vhd`). Everything else is an address: RAM,
+LEDs, buttons, timer, interrupt controller and DDR sit behind one decoder. The game draws with plain `sw`
+instructions to `0x8000_0000`. Each store goes through a 16-entry FIFO and becomes exactly one AXI write to
+the DDR, and a full FIFO is the only thing that ever makes the CPU wait. A second AXI master reads the
+picture back into its own FIFO, which the HDMI encoder empties at the pixel clock.
 
-## Adding an instruction
+More in [ARCHITECTURE.md](ARCHITECTURE.md) (memory map, interrupts, resets, clocks),
+[docs/testing.md](docs/testing.md) (how to write a test) and [BUGBUSTER.md](BUGBUSTER.md) (the bugs found,
+and their fixes).
 
-1. Add control signal types to `vhd/PKG.vhd`
-2. Add FSM decode logic to `vhd/CPU_PC.vhd`
-3. Add datapath operation to `vhd/CPU_PO.vhd`
-4. Write a test in `program/autotest/<insn>.s`
+The course's kit supplied the datapath, the start of the state machine, the top level with its bus,
+peripherals, AXI and HDMI blocks, the build scripts and the game. Written here: the other instructions, the
+branch and CSR units, a new AXI write path, the fixes, most of the tests, and the GHDL scripts.
 
-## Demo programs
+## Limitations and next steps
 
-```bash
-make fpga PROG=chenillard_minimaliste   # LED chaser
-make fpga PROG=chenillard_rotation      # LED rotation
-make fpga PROG=compteur                 # counter
-make fpga PROG=invaders LIB=libfemto    # Space Invaders (HDMI)
-```
-
----
-
-## RV32I test badges
-
-Badges are generated by `bash scripts/run_autotest.sh` and committed to `badges/`.
-
-![timestamp](badges/timestamp.svg)
-
-**Arithmetic** — ![ADDI](badges/ADDI.svg) ![ADD](badges/ADD.svg) ![SUB](badges/SUB.svg)
-
-**Basic** — ![REBOUCLAGE](badges/REBOUCLAGE.svg) ![LUI](badges/LUI.svg) ![AUIPC](badges/AUIPC.svg)
-
-**Logic** — ![OR](badges/OR.svg) ![ORI](badges/ORI.svg) ![AND](badges/AND.svg) ![ANDI](badges/ANDI.svg) ![XOR](badges/XOR.svg) ![XORI](badges/XORI.svg)
-
-**Shifts** — ![SLL](badges/SLL.svg) ![SLLI](badges/SLLI.svg) ![SRA](badges/SRA.svg) ![SRAI](badges/SRAI.svg) ![SRL](badges/SRL.svg) ![SRLI](badges/SRLI.svg)
-
-**Compare** — ![SLT](badges/SLT.svg) ![SLTI](badges/SLTI.svg) ![SLTIU](badges/SLTIU.svg) ![SLTU](badges/SLTU.svg)
-
-**Branch** — ![BEQ](badges/BEQ.svg) ![BGE](badges/BGE.svg) ![BGEU](badges/BGEU.svg) ![BLT](badges/BLT.svg) ![BLTU](badges/BLTU.svg) ![BNE](badges/BNE.svg)
-
-**Jump** — ![JAL](badges/JAL.svg) ![JALR](badges/JALR.svg)
-
-**Load** — ![LB](badges/LB.svg) ![LBU](badges/LBU.svg) ![LH](badges/LH.svg) ![LHU](badges/LHU.svg) ![LW](badges/LW.svg)
-
-**Store** — ![SB](badges/SB.svg) ![SH](badges/SH.svg) ![SW](badges/SW.svg)
-
-**CSR / Interrupts** — ![CSRRC](badges/CSRRC.svg) ![CSRRCI](badges/CSRRCI.svg) ![CSRRS](badges/CSRRS.svg) ![CSRRSI](badges/CSRRSI.svg) ![CSRRW](badges/CSRRW.svg) ![CSRRWI](badges/CSRRWI.svg) ![MRET](badges/MRET.svg) ![IT](badges/IT.svg)
-
-**Evaluated demos** — ![compteur](badges/COMPTEUR.svg) ![chenillard_minimaliste](badges/CHENILLARD_MINIMALISTE.svg) ![chenillard_rotation](badges/CHENILLARD_ROTATION.svg) ![invaders](badges/invaders.svg)
+This version has only been simulated. Next is a Vivado build and a real monitor
+([checklist](docs/board.md)), which will also give the timing and resource numbers. Known gaps: HSYNC and
+VSYNC lead the pixels by one clock; `irq` enters the CPU without the register the course asks for (§5.4);
+the CPU raises no exceptions (an unknown instruction restarts the program, the course's rule), cannot read
+the DDR, and writes a whole word for `sb` and `sh` there.

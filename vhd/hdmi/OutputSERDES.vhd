@@ -31,7 +31,6 @@ end entity OutputSERDES;
 architecture primitive of OutputSERDES is
 	signal shift1 : std_logic;
 	signal shift2 : std_logic;
-	signal delay_in : std_logic;
 begin
 	-- On utilise deux primitives de type OSERDESE2.
 	-- Un OSERDESE2 (Output Serializer-Deserializer) permet de transformer des

@@ -1,12 +1,5 @@
--- =============================================================================
--- tb_video_dump.vhd
--- Testbench for running Space Invaders on the RISC-V processor via GHDL.
--- Instantiates PROC with the invaders_sim.mem binary, drives a 50 MHz clock,
--- and lets PS_Link_sim log all DDR (VRAM) writes to sim/vram_writes.txt.
---
--- Usage (via scripts/run_sim.sh):
---   ghdl -r ... tb_video_dump --stop-time=50ms
--- =============================================================================
+-- Runs Space Invaders (mem/invaders_sim.mem) on PROC; PS_Link_sim logs every DDR
+-- write to sim/vram_writes.txt. Run it with scripts/run_sim.sh.
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -65,8 +58,7 @@ architecture bench of tb_video_dump is
         );
     end component PROC;
 
-    -- Clock: 50 MHz = 20 ns period
-    constant CLK_PERIOD : time := 20 ns;
+    constant CLK_PERIOD : time := 20 ns;  -- 50 MHz
 
     signal clk   : std_logic := '0';
     signal reset : std_logic := '1';
@@ -110,7 +102,6 @@ architecture bench of tb_video_dump is
 
 begin
 
-    -- 50 MHz clock generator
     clk_gen : process
     begin
         clk <= '0';
@@ -119,7 +110,6 @@ begin
         wait for CLK_PERIOD / 2;
     end process clk_gen;
 
-    -- Reset: active for 10 clock cycles, then release
     reset_gen : process
     begin
         reset <= '1';
@@ -128,7 +118,6 @@ begin
         wait;
     end process reset_gen;
 
-    -- Design under test
     DUT : PROC
         generic map (
             FILE_PROG => "mem/invaders_sim.mem",

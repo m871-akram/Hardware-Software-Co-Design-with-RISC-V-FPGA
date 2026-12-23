@@ -9,7 +9,7 @@ ifeq ($(filter $(TOP),$(TOP_OK)),)
 endif
 
 TOOLCHAIN ?= vivado
-TOOLCHAIN_LIST := vivado # ghdl
+TOOLCHAIN_LIST := vivado
 ifeq ($(filter $(TOOLCHAIN),$(TOOLCHAIN_LIST)),)
   $(error Toolchain de simulation inconnue: $(TOOLCHAIN))
 endif
@@ -31,14 +31,13 @@ TOPOLISH:=.Xil
 # Main rule
 all: trace
 
-.PHONY: analysis elaboration run trace
+.PHONY: elaboration run trace
 
 
 # Fichier sources
 include config/directory.mk
 
 PRJ := $(abspath config/tb_$(TOP)_beh.prj)
-VHD := $(shell sed -e 's/vhdl work \(.*\)/\1 /' $(PRJ))
 
 SIM_SCRIPT ?= config/simulation.xsim.tcl
 override SIM_SCRIPT := $(abspath $(SIM_SCRIPT))
@@ -46,23 +45,9 @@ VCD_FILE := $(SIM_DIR)/trace.vcd
 
 
 # Global rules
-analysis: analyses_$(TOOLCHAIN)
 elaboration: elaboration_$(TOOLCHAIN)
 run: run_$(TOOLCHAIN)
 GUI: GUI_$(TOOLCHAIN)
-
-
-### Simulateur GHDL
-# /!\ Doesn't work with Xilinx libs
-analysis_ghdl: $(PRJ) | $(SIM_DIR)
-	cd $(SIM_DIR) ; ghdl -a -g --ieee=synopsys $(VHD)
-
-elaboration_ghdl: | analysis_ghdl $(SIM_DIR)
-	cd $(SIM_DIR) ; ghdl -m --ieee=synopsys $(TOP)
-
-run_ghdl: export VCD_FILE := $(abspath $(VCD_FILE))
-run_ghdl: | elaboration_ghdl $(SIM_DIR)
-	cd $(SIM_DIR) ; ghdl -r --ieee=synopsys $(TOP)
 
 
 ### Simulateur Xilinx

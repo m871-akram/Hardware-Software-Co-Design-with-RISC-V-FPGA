@@ -19,16 +19,7 @@ entity ClockGenApprox is
 end entity ClockGenApprox;
 
 architecture simple of ClockGenApprox is
-	type State_HDMI is (
-		S_HDMI_Init,
-		S_HDMI_Data_Preamble,
-		S_HDMI_AVI_InfoFrame,
-		S_HDMI_Head_Control,
-		S_HDMI_Line_Control,
-		S_HDMI_Line_Data
-	);
 	signal clk_fb_1 : std_logic;
-	signal inter_clk : std_logic;
 	signal lock_1 : std_logic;
 
 	signal tmds_clk_cmt : std_logic;

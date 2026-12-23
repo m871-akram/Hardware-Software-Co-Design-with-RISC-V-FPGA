@@ -29,6 +29,11 @@ entity IP_CLINT is
 end entity;
 
 architecture RTL of IP_CLINT is
+    -- mcause (course §5.4): bit 31 = interrupt, low bits = cause code, which is
+    -- a number, not a copy of the mip bit
+    constant MCAUSE_MEI : w32 := x"8000_000B" ; -- machine external, code 11
+    constant MCAUSE_MTI : w32 := x"8000_0007" ; -- machine timer,    code 7
+
     signal mtime_d,    mtime_q    : unsigned( 63 downto 0 ) ;
     signal mtimecmp_d, mtimecmp_q : unsigned( 63 downto 0 ) ;
     signal mtip_d,     mtip_q     : std_logic ;
@@ -78,7 +83,7 @@ architecture RTL of IP_CLINT is
     end function reg_to_store;
 begin
 
-    ADDR_word <= addr( 31 downto 2 ) & "00"; 
+    ADDR_word <= addr( 31 downto 2 ) & "00";
     datao <= tmp_datao_q;
 
     mtip <= mtip_q;
@@ -88,6 +93,8 @@ begin
         if clk'event and clk = '1' then
             if rst = '1' then
                 mtime_q     <= ( others => '0' );
+                -- "Never": no timer interrupt until software programs mtimecmp
+                mtimecmp_q  <= ( others => '1' );
                 mtip_q      <= '0';
                 tmp_datao_q <= w32_zero;
             else
@@ -98,7 +105,7 @@ begin
             end if;
         end if;
     end process synchrone;
-        
+
     registre: process (all)
     begin
         -- Les registres reprennent la même valeur par défaut
@@ -113,7 +120,7 @@ begin
         else
             mtip_d <= '1';
         end if;
-        
+
         if ce = '1' then
             case ADDR_word is
                 -- Choix du registre :
@@ -161,17 +168,14 @@ begin
             end case;
         end if;
 
+        -- External before timer: the RISC-V priority order (MEI > MSI > MTI)
         mcause <= w32_zero;
         if not( (mie and mip) = 0) then
             irq <= '1';
             if ( mie(11) and mip(11) ) = '1' then
-                mcause(11) <= '1';
-                mcause(31) <= '1';
-            else
-                if ( mie(7) and mip(7) ) = '1' then
-                    mcause(7) <= '1';
-                    mcause(31) <= '1';
-                end if;
+                mcause <= MCAUSE_MEI;
+            elsif ( mie(7) and mip(7) ) = '1' then
+                mcause <= MCAUSE_MTI;
             end if;
         else
             irq <= '0';

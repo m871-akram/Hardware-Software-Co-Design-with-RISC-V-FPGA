@@ -3,37 +3,13 @@
 
 #include <stdint.h>
 
-#ifdef ENV_QEMU
-#include <string.h>
-#include <stdio.h>
-#endif
+#define N_OBJECTS 7 /* displayed objects (aliens, laser, spaceship) */
 
-/*
- * definition of macros
- * ---------------------------------------------------------------------------
- */
-/* Do not use default config in cep_platform.h */
-#undef DISPLAY_WIDTH
-#undef DISPLAY_HEIGHT
-#ifdef ENV_SIM
-#define DISPLAY_WIDTH  320      /* reduced resolution for GHDL simulation */
-#define DISPLAY_HEIGHT 240
-#else
-#define DISPLAY_WIDTH  1280     /* display width resolution */
-#define DISPLAY_HEIGHT 720      /* display height resolution */
-#endif
-#define N_OBJECTS 7             /* displayed objects (aliens, laser, spaceship) */
-
-// #SCALING
-#define DISPLAY_SCALE  4
-/*
- * definition of global variables
- * ---------------------------------------------------------------------------
- */
+#define DISPLAY_SCALE 4 /* screen pixels per sprite pixel: a cell (x, y) is 32x32 */
 
 /* definition of bitmap for each line in the 8x8 pattern */
-static uint32_t sprite_sship[8]  = { 0x00, 0x3c, 0x7e, 0xff, 0xff, 0xe7, 0xc3, 0xc3 };
-static uint32_t sprite_laser[8]  = { 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18 };
+static uint32_t sprite_sship[8] = { 0x00, 0x3c, 0x7e, 0xff, 0xff, 0xe7, 0xc3, 0xc3 };
+static uint32_t sprite_laser[8] = { 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18 };
 static uint32_t sprite_alien1[8] = { 0xc3, 0x3c, 0x5a, 0xff, 0xff, 0x81, 0x42, 0x24 };
 static uint32_t sprite_alien2[8] = { 0xc3, 0x3c, 0x5a, 0xff, 0xff, 0xa5, 0xa5, 0x5a };
 static uint32_t sprite_alien3[8] = { 0x42, 0x24, 0x3c, 0x5a, 0xff, 0xbd, 0x81, 0x42 };
@@ -43,48 +19,48 @@ static uint32_t sprite_alien5[8] = { 0x41, 0x22, 0x3e, 0x6b, 0x49, 0x7f, 0x3e, 0
 /* sprite objects */
 object_t object[N_OBJECTS] = {
    /* blue spaceship */
-   {1, 3, 1, 18, 21,  0, 0, sprite_sship,  0x0000FF, {[0 ... 7]={0}}, 0, 0},
+   { 1, 3, 1, 18, 21,  0, 0,  sprite_sship, 0x0000FF, { [0 ... 7] = { 0 } }, 0, 0 },
    /* white laser */
-   {0, 1, 1, 18,  0,  0, 0, sprite_laser,  0xFFFFFF, {[0 ... 7]={0}}, 0, 0},
+   { 0, 1, 1, 18,  0,  0, 0,  sprite_laser, 0xFFFFFF, { [0 ... 7] = { 0 } }, 0, 0 },
    /* green alien */
-   {1, 4, 1, 10,  0, -1, 0, sprite_alien1, 0x00FF00, {[0 ... 7]={0}}, 0, 0},
+   { 1, 4, 1, 10,  0, -1, 0, sprite_alien1, 0x00FF00, { [0 ... 7] = { 0 } }, 0, 0 },
    /* red alien */
-   {1, 4, 1, 18,  0, -1, 0, sprite_alien2, 0xFF0000, {[0 ... 7]={0}}, 0, 0},
+   { 1, 4, 1, 18,  0, -1, 0, sprite_alien2, 0xFF0000, { [0 ... 7] = { 0 } }, 0, 0 },
    /* magenta alien */
-   {1, 4, 1, 26,  0, -1, 0, sprite_alien3, 0xFF00FF, {[0 ... 7]={0}}, 0, 0},
+   { 1, 4, 1, 26,  0, -1, 0, sprite_alien3, 0xFF00FF, { [0 ... 7] = { 0 } }, 0, 0 },
    /* yellow alien */
-   {1, 4, 1, 14,  2, -1, 0, sprite_alien4, 0xFFFF00, {[0 ... 7]={0}}, 0, 0},
+   { 1, 4, 1, 14,  2, -1, 0, sprite_alien4, 0xFFFF00, { [0 ... 7] = { 0 } }, 0, 0 },
    /* cyan alien */
-   {1, 4, 1, 22,  2, -1, 0, sprite_alien5, 0x00FFFF, {[0 ... 7]={0}}, 0, 0}
+   { 1, 4, 1, 22,  2, -1, 0, sprite_alien5, 0x00FFFF, { [0 ... 7] = { 0 } }, 0, 0 }
 };
 
 /* Tableau d'états pour la mécanique du jeu */
 state_t state[5] = {
-   {0, 1, 1},
-   {0, 1, 2},
-   {1, 0, 3},
-   {0, 1, 4},
-   {-1, 0, 1}
+   {  0, 1, 1 },
+   {  0, 1, 2 },
+   {  1, 0, 3 },
+   {  0, 1, 4 },
+   { -1, 0, 1 }
 };
 
 /* pointers to the peripherals base address */
-static volatile uint32_t *img          = (volatile uint32_t *)VRAM_OFFSET;
-static volatile uint32_t *led          = (volatile uint32_t *)REG_LEDS_ADDR;
-static volatile uint32_t *push         = (volatile uint32_t *)REG_PIN_ADDR;
-static volatile uint64_t *timer        = (volatile uint64_t *)CLINT_TIMER;
-static volatile uint64_t *timer_cmp    = (volatile uint64_t *)CLINT_TIMER_CMP;
-static volatile uint32_t *timer_hi     = (volatile uint32_t *)CLINT_TIMER_HI;
-static volatile uint32_t *timer_lo     = (volatile uint32_t *)CLINT_TIMER_LOW;
-static volatile uint32_t *timer_cmp_hi = (volatile uint32_t *)CLINT_TIMER_CMP_HI;
-static volatile uint32_t *timer_cmp_lo = (volatile uint32_t *)CLINT_TIMER_CMP_LO;
+static volatile uint32_t *img = (volatile uint32_t *)VRAM_OFFSET;
+static volatile uint32_t *led = (volatile uint32_t *)REG_LEDS_ADDR;
+static volatile uint32_t *push = (volatile uint32_t *)REG_PIN_ADDR;
+static volatile uint64_t *timer = (volatile uint64_t *)CLINT_TIMER;
+static volatile uint64_t *timer_cmp = (volatile uint64_t *)CLINT_TIMER_CMP;
 
+#ifndef LIBFEMTO
+/* With libfemto, _start comes from crt.o as a weak symbol: defining it here too
+ * would silently replace it, and the linker would drop crt.o's startup code. */
 extern uint32_t _memory_end;
 
 void _start(void)
 {
-   __asm__("la sp, %0" :: "i" (&_memory_end));
+   __asm__("la sp, %0" ::"i"(&_memory_end));
    __asm__("j main");
 }
+#endif
 
 uint32_t mult(uint64_t x, uint64_t y)
 {
@@ -101,74 +77,62 @@ uint32_t mult(uint64_t x, uint64_t y)
 
 void timer_set(uint32_t period, uint32_t time)
 {
-    uint64_t now = *timer;
-    *timer_cmp = now + mult(((uint64_t)period >> 8), time);
+   uint64_t now = *timer;
+   *timer_cmp = now + mult(((uint64_t)period >> 8), time);
 }
 
 void timer_wait(void)
 {
-    while (*timer <=  *timer_cmp);
+   while (*timer <= *timer_cmp)
+      ;
 }
 
 void timer_set_and_wait(uint32_t period, uint32_t time)
 {
-    timer_set(period, time);
-    timer_wait();
+   timer_set(period, time);
+   timer_wait();
 }
 
 void led_set(uint32_t value)
 {
-    *led = value;
+   *led = value;
 }
 
 uint32_t push_button_get()
 {
-    return (*push) >> 16;
+   return (*push) >> 16;
 }
 
-
-/*
- * main program
- * ---------------------------------------------------------------------------
- */
 int main(void)
 {
-   /* declaration of local variables */
    uint32_t i;
    uint32_t push_state, led_state, alien_state, edge_reached;
    uint32_t n_aliens;
    object_t *spaceship, *laser;
 
- init:
-   /* initialization stage */
-   push_state = 0;             /* no button pressed at beginning */
-   led_state = 0;              /* initial value displayed on leds */
-   alien_state = 0;            /* state of alien in a line */
-   edge_reached = 0;           /* no edge reached at beginning */
-   n_aliens = N_OBJECTS - 2;   /* number of displayed aliens */
+init:
+   push_state = 0;
+   led_state = 0;
+   alien_state = 0; /* state of alien in a line */
+   edge_reached = 0;
+   n_aliens = N_OBJECTS - 2; /* number of displayed aliens */
    initialize();
-   laser = &object[1];         /* laser is the second declared object */
-   spaceship = &object[0];     /* spaceship is the first declared object */
+   laser = &object[1];
+   spaceship = &object[0];
 #if DISPLAY_HEIGHT == 720
-   *(volatile uint32_t*)FRAME_BUFFER_CTRL_MODE_REG = HDMI_MODE_720p_60Hz;
-   spaceship->x = 20;          /* set spaceship at the middle */
-   spaceship->y = 21;          /* and bottom of the screen */
+   *(volatile uint32_t *)FRAME_BUFFER_CTRL_MODE_REG = HDMI_MODE_720p_60Hz;
+   spaceship->x = 20; /* set spaceship at the middle */
+   spaceship->y = 21; /* and bottom of the screen */
 #define MAX_X 39
-#elif DISPLAY_HEIGHT == 1080
-   *(volatile uint32_t*)FRAME_BUFFER_CTRL_MODE_REG = HDMI_MODE_1080p_60Hz;
-   spaceship->x = 29;          /* set spaceship at the middle */
-   spaceship->y = 31;          /* and bottom of the screen */
-#define MAX_X 58
 #elif DISPLAY_HEIGHT == 240
-   *(volatile uint32_t*)FRAME_BUFFER_CTRL_MODE_REG = 0; /* unmapped in simulation, ignored */
-   spaceship->x = 5;           /* set spaceship at the middle */
-   spaceship->y = 6;           /* and bottom of the screen */
+   *(volatile uint32_t *)FRAME_BUFFER_CTRL_MODE_REG = 0; /* nothing is mapped there: ignored */
+   spaceship->x = 5;                                     /* set spaceship at the middle */
+   spaceship->y = 6;                                     /* and bottom of the screen */
 #define MAX_X 9
 #else
 #error "Illegal HDMI mode for Invaders, refusing to fight !"
 #endif
 
-   /* display stage */
    while (1) {
       edge_reached = 0;
 
@@ -186,9 +150,7 @@ int main(void)
 
       /* determine new positions of all alive objects */
       for (i = 0; i < N_OBJECTS; i++) {
-         /* update object state when deadline is reached */
          if (object[i].alive && object[i].deadline == 0) {
-            /* reinitialize the object deadline to period */
             object[i].deadline = object[i].period;
             /* determine new position and manage screen edges */
             object[i].x += object[i].dx;
@@ -200,11 +162,13 @@ int main(void)
             /* test if an edge of the screen was reached by an alien */
             if (i >= 2 && (object[i].x == 0 || object[i].x == MAX_X))
                edge_reached = 1;
-            /* store background of the next position */
+            /* game over: an alien reached the spaceship's row */
             if (i > 1 && object[i].y >= spaceship->y) {
-               clear_screen(0xFF);    /* blue screen */
+               clear_screen(0xFF); /* blue screen */
                timer_set_and_wait(TIMER_FREQ, 1000);
-               initialize();
+               /* not just initialize(): n_aliens, alien_state and edge_reached
+                * must start again too */
+               goto init;
             }
          }
       }
@@ -219,9 +183,9 @@ int main(void)
                if (n_aliens == 0) {
                   /* no more aliens */
                   spaceship->alive = 0;
-                  clear_screen(0xFF00);                                                                                                                                                                 /* yellow screen */
+                  clear_screen(0xFF00); /* green screen */
                   timer_set_and_wait(TIMER_FREQ, 1000);
-                  clear_screen(0xFF0000);                                                                                                                                                               /* red screen */
+                  clear_screen(0xFF0000); /* red screen */
                } else {
                   display_sprite(&object[i]);
                   display_sprite(laser);
@@ -237,7 +201,6 @@ int main(void)
             object[i].dy = state[alien_state].dy;
          }
          alien_state = state[alien_state].next_state;
-
       }
 
       /* laser disappears when it reaches the screen top */
@@ -249,12 +212,10 @@ int main(void)
       /* manage push buttons */
       push_state = push_button_get();
       // if we won, press fire to restart
-      if ((n_aliens == 0)
-          && (push_state & 0x4)) {
+      if ((n_aliens == 0) && (push_state & 0x4)) {
          goto init;
       }
-      if ((spaceship->deadline == 1)
-          || (n_aliens == 0)) {
+      if ((spaceship->deadline == 1) || (n_aliens == 0)) {
          spaceship->dx = 0;
          if (push_state & 0x1)
             /* to the right */
@@ -282,19 +243,6 @@ int main(void)
    }
 }
 
-/*
- * definition of functions
- * ---------------------------------------------------------------------------
- */
-
-/* function to read a pixel from a (x,y) position of video framebuffer */
-int read_pixel(int x, int y)
-{
-   unsigned int real_y = y * DISPLAY_WIDTH * DISPLAY_SCALE;
-   unsigned int real_x = x * DISPLAY_SCALE;
-   return img[real_y + real_x];
-}
-
 void write_pixel_scaling(int pixel, int x, int y)
 {
    unsigned int i, j;
@@ -309,35 +257,24 @@ void write_pixel_scaling(int pixel, int x, int y)
    }
 }
 
-void *custom_memset(volatile uint8_t *dest, uint32_t c, uint32_t n)
-{
-   volatile uint8_t *p = dest;
-   while (n-- > 0) {
-      *(volatile uint8_t *) dest++ = c;
-   }
-   return (void *) p;
-}
-
-void *memset_32b(volatile uint32_t * dest, uint32_t c, uint32_t n)
+void *memset_32b(volatile uint32_t *dest, uint32_t c, uint32_t n)
 {
    volatile uint32_t *p = dest;
    while (n-- > 0) {
-      *(volatile uint32_t *) dest++ = c;
+      *(volatile uint32_t *)dest++ = c;
    }
-   return (void *) p;
+   return (void *)p;
 }
 
-/* function to clear entire screen to the selected color */
 void clear_screen(uint32_t color)
 {
    memset_32b(img, color, DISPLAY_WIDTH * DISPLAY_HEIGHT);
 }
 
-/* function to initialize all objects */
 void initialize()
 {
    uint32_t i, dx, dy;
-   clear_screen(0x0);           /* black screen */
+   clear_screen(0x0); /* black screen */
    for (i = 0; i < N_OBJECTS; i++) {
       if (i == 1) {
          /* laser */
@@ -357,9 +294,11 @@ void initialize()
       if (i > 1) {
          /* aliens */
 #if DISPLAY_HEIGHT == 240
+         /* 10 columns (MAX_X = 9): 1st line at x = 1, 4, 7, 2nd line at
+          * x = 2, 6, centred under the 1st line as in the 720p layout */
          if (i > 4) {
             object[i].y = 3;
-            object[i].x = 2 + (i - 4) * 4;
+            object[i].x = 2 + (i - 5) * 4;
          } else {
             object[i].y = 1;
             object[i].x = 1 + (i - 2) * 3;
@@ -367,11 +306,11 @@ void initialize()
 #else
          if (i > 4) {
             /* alien4 or alien5 */
-            object[i].y = 3;    /* 3rd line */
+            object[i].y = 3; /* 3rd line */
             object[i].x = 6 + (i - 4) * 8;
          } else {
             /* alien1, alien2 or alien3 */
-            object[i].y = 1;    /* 1st line */
+            object[i].y = 1; /* 1st line */
             object[i].x = 10 + (i - 2) * 8;
          }
 #endif
@@ -381,18 +320,12 @@ void initialize()
       object[i].ax = -1;
       object[i].ay = -1;
 
-      /* initialization of object background considering the last one */
       for (dx = 0; dx < 8; dx++)
          for (dy = 0; dy < 8; dy++)
-#ifdef ENV_QEMU
-            object[i].bg[dx][dy] = read_pixel(((object[i].x) << 3) + dx, ((object[i].y) << 3) + dy);
-#else
             object[i].bg[dx][dy] = 0;
-#endif
    }
 }
 
-/* function to display the 8 pixels of a pattern line */
 void display_pattern_line(uint32_t m, int x, int y, uint32_t color)
 {
    int i;
@@ -404,7 +337,6 @@ void display_pattern_line(uint32_t m, int x, int y, uint32_t color)
    }
 }
 
-/* function to display an 8x8 object considering the last background */
 void display_pattern(uint32_t pattern[8], int x, int y, uint32_t color)
 {
    int i;
@@ -413,21 +345,18 @@ void display_pattern(uint32_t pattern[8], int x, int y, uint32_t color)
       display_pattern_line(pattern[i], x, y + i, color);
 }
 
-/* function to display an 8x8 object (spaceship, laser or alien) */
-void display_sprite(object_t * object)
+void display_sprite(object_t *object)
 {
    int dx, dy;
 
-   if ((object->ax > -1 && object->ay > -1) && (object->x != object->ax || object->y != object->ay || !object->alive)) {
+   if ((object->ax > -1 && object->ay > -1) &&
+       (object->x != object->ax || object->y != object->ay || !object->alive)) {
       for (dx = 0; dx < 8; dx++) {
          for (dy = 0; dy < 8; dy++) {
-            write_pixel_scaling(object->bg[dx][dy], ((object->ax) << 3) + dx, ((object->ay) << 3) + dy);
+            write_pixel_scaling(object->bg[dx][dy], ((object->ax) << 3) + dx,
+                                ((object->ay) << 3) + dy);
             if (!object->alive)
-#ifdef ENV_QEMU
-               object->bg[dx][dy] = read_pixel(((object->x) << 3) + dx, ((object->y) << 3) + dy);
-#else
                object->bg[dx][dy] = 0;
-#endif
          }
       }
    }

@@ -1,26 +1,25 @@
--- =============================================================================
--- PS_Link_sim.vhd
--- Simulation stub for the Xilinx Zynq Processing System (PS7) wrapper.
--- Compiled into library 'work' (before PROC.vhd in the compile order).
+-- Simulation stand-in for the PS_Link block design (Zynq PS + PROC_AXI +
+-- HDMI_AXI): logs every DDR write to sim/vram_writes.txt as "ADDR DATA" (hex),
+-- with a "FRAME_TICK N" line every TICK_INTERVAL for scripts/render_frames.py.
+-- The HDMI side is tied off.
 --
--- In hardware, PS_Link manages DDR3 access and feeds pixel data to HDMI.
--- In simulation we:
---   1. Log every DDR write to sim/vram_writes.txt: "ADDR DATA\n" (hex)
---   2. Insert a FRAME_START N marker when the write address wraps back to
---      the framebuffer base (0x80000000), indicating a new frame is beginning.
---   3. Drive hdmi_r/g/b = 0, hdmi_ddr_valid = '0', hdmi_reset_mem_ack = '1'
---      so PROC does not stall waiting for video handshakes.
+-- After every BUSY_EVERY-th write, ddr_busy stays '1' for BUSY_CYCLES cycles to
+-- exercise the CPU's store stall. A write offered meanwhile would be lost in
+-- hardware, so it stops the simulation.
 --
--- Port interface MUST exactly match component PS_Link declared in PROC.vhd.
--- =============================================================================
+-- The ports must match component PS_Link in PROC.vhd.
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use std.textio.all;
 
 entity PS_Link is
+    generic (
+        BUSY_EVERY  : natural := 64;   -- 0: ddr_busy never set
+        BUSY_CYCLES : natural := 20
+    );
     port (
-        -- Zynq DDR / FIXED_IO (left floating by testbench – inout open)
+        -- Zynq DDR / FIXED_IO (left floating)
         DDR_addr          : inout std_logic_vector(14 downto 0);
         DDR_ba            : inout std_logic_vector(2 downto 0);
         DDR_cas_n         : inout std_logic;
@@ -60,29 +59,26 @@ entity PS_Link is
         -- Write port from CPU bus
         ddr_axi_addr : in  std_logic_vector(31 downto 0);
         ddr_din      : in  std_logic_vector(31 downto 0);
-        ddr_we       : in  std_logic
+        ddr_we       : in  std_logic;
+        ddr_busy     : out std_logic   -- '1': a DDR store must wait
     );
 end entity PS_Link;
 
 architecture sim of PS_Link is
 
-    -- Time-based frame tick: emit FRAME_TICK every TICK_INTERVAL.
-    -- The game loop runs at ~4ms per iteration (timer_wait with TIMER_FREQ=50000, period=4).
-    -- We emit a tick every 4ms to capture each game frame.
+    -- cut by time: the program does not redraw at a fixed rate
     constant TICK_INTERVAL : time := 4 ms;
 
-    signal frame_count : integer := 0;
+    signal busy_q : std_logic := '1';
 
 begin
 
-    -- Drive outputs that PROC depends on
     hdmi_r            <= (others => '0');
     hdmi_g            <= (others => '0');
     hdmi_b            <= (others => '0');
     hdmi_ddr_valid    <= '0';
     hdmi_reset_mem_ack <= '1';
 
-    -- DDR / FIXED_IO tristate pins: high-Z in simulation
     DDR_addr    <= (others => 'Z');
     DDR_ba      <= (others => 'Z');
     DDR_cas_n   <= 'Z';
@@ -105,7 +101,6 @@ begin
     FIXED_IO_ps_porb  <= 'Z';
     FIXED_IO_ps_srstb <= 'Z';
 
-    -- DDR write logger with time-based frame ticks
     log_p : process(axi_clk)
         file     f         : text;
         variable fst       : file_open_status;
@@ -117,13 +112,11 @@ begin
         variable tick_num  : integer := 0;
     begin
         if rising_edge(axi_clk) then
-            -- Open file on first clock edge
             if not opened then
                 file_open(fst, f, "sim/vram_writes.txt", write_mode);
                 opened := true;
             end if;
 
-            -- Emit frame tick when simulation time crosses a tick boundary
             while now >= next_tick loop
                 write(l, string'("FRAME_TICK "));
                 write(l, tick_num);
@@ -132,8 +125,8 @@ begin
                 next_tick := next_tick + TICK_INTERVAL;
             end loop;
 
-            -- Log DDR writes
-            if ddr_we = '1' then
+            -- a write offered while busy is lost (busy_p stops on it)
+            if ddr_we = '1' and busy_q = '0' then
                 addr := unsigned(ddr_axi_addr);
                 data := unsigned(ddr_din);
 
@@ -144,5 +137,61 @@ begin
             end if;
         end if;
     end process log_p;
+
+    ddr_busy <= busy_q;
+
+    busy_p : process(axi_clk)
+        variable n_wr        : natural := 0;    -- DDR writes taken
+        variable left        : natural := 0;    -- busy cycles left
+        variable n_windows   : natural := 0;    -- busy windows so far
+        variable n_waited    : natural := 0;    -- writes made as soon as busy fell
+        variable n_lost      : natural := 0;    -- writes offered while busy
+        variable prev_busy   : std_logic := '1';
+        variable next_report : time := TICK_INTERVAL;
+    begin
+        if rising_edge(axi_clk) then
+            if axi_rst = '1' then
+                left := 0;
+                busy_q <= '1';                  -- like PROC_AXI in reset
+                prev_busy := '1';
+            else
+                if ddr_we = '1' then
+                    if busy_q = '1' then
+                        n_lost := n_lost + 1;
+                        -- failure: stops the simulation, so scripts/run_sim.sh
+                        -- exits non-zero instead of only logging it
+                        report "PS_Link_sim: DDR store offered while ddr_busy = '1' (lost in hardware): the CPU must wait"
+                            severity failure;
+                    else
+                        n_wr := n_wr + 1;
+                        if prev_busy = '1' and n_windows > 0 then
+                            -- the CPU was holding this store until busy fell
+                            n_waited := n_waited + 1;
+                        end if;
+                    end if;
+                end if;
+                prev_busy := busy_q;
+                if left > 0 then
+                    left := left - 1;
+                end if;
+                if ddr_we = '1' and busy_q = '0' and BUSY_EVERY > 0 and n_wr mod BUSY_EVERY = 0 then
+                    left := BUSY_CYCLES;
+                    n_windows := n_windows + 1;
+                end if;
+                if left > 0 then
+                    busy_q <= '1';
+                else
+                    busy_q <= '0';
+                end if;
+            end if;
+            if now >= next_report then
+                report "PS_Link_sim: " & integer'image(n_wr) & " DDR writes, "
+                     & integer'image(n_windows) & " ddr_busy windows, "
+                     & integer'image(n_waited) & " stores held until ddr_busy fell, "
+                     & integer'image(n_lost) & " lost";
+                next_report := next_report + TICK_INTERVAL;
+            end if;
+        end if;
+    end process busy_p;
 
 end architecture sim;

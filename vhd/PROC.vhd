@@ -11,7 +11,10 @@ use work.PKG.all;
 entity PROC is
     generic (
         FILE_PROG  : string  := "../mem/prog.mem" ;
-        mutant     : integer := 0
+        mutant     : integer := 0 ;
+        -- Button debounce in clk_proc cycles: 10 ms at 100 MHz, but 16 cycles in
+        -- simulation (val_simu, PKG.vhd) so that a bench sees a press at once
+        DEBOUNCE_CYCLES : natural := 1_000_000 * (1 - val_simu) + 16 * val_simu
     );
     port (
         -- Clock/Reset
@@ -143,7 +146,8 @@ architecture structural of PROC is
 
             ddr_axi_addr : in std_logic_vector( 31 downto 0);
             ddr_din : in std_logic_vector(31 downto 0);
-            ddr_we : in std_logic
+            ddr_we : in std_logic;
+            ddr_busy : out std_logic
     );
     end component PS_Link;
 
@@ -188,7 +192,14 @@ architecture structural of PROC is
     signal pppp :  std_logic;
     signal clk_gen, clk_proc, clk_fb : std_logic;
     signal dcm_lock : std_logic;
-    signal rst :  std_logic;
+    signal rst_async :  std_logic;
+    signal rst :  std_logic;        -- CPU and peripherals
+    signal rst_axi_async : std_logic;
+    signal rst_axi : std_logic;       -- AXI and HDMI: never the button
+
+    -- Board inputs after the synchronizer (and the debounce for the buttons)
+    signal push_sync   : std_logic_vector(2 downto 0);
+    signal switch_sync : std_logic_vector(3 downto 0);
 
     -- Memory Bus
     signal mem_addr    :  waddr ;
@@ -199,6 +210,10 @@ architecture structural of PROC is
     signal mem_ce      :  std_logic ;
 
     constant BUS_N_SLAVE : integer := 6;
+
+    -- DDR framebuffer (bus slave 5)
+    constant DDR_BASE : waddr := X"8000_0000";
+    constant DDR_HIGH : waddr := X"8FFF_FFFF";
 
     signal bus_ce, bus_we : unsigned ( 0 to BUS_N_SLAVE-1 ) ;
     signal bus_datai      : w32_vec  ( 0 to BUS_N_SLAVE-1 ) ;
@@ -223,10 +238,9 @@ architecture structural of PROC is
     signal hdmi_pixel_clk : std_logic;
     signal hdmi_reset_mem : std_logic;
     signal hdmi_reset_mem_ack : std_logic;
-    signal ddr_we : std_logic;
-    signal counter : integer;
+    signal ddr_busy : std_logic;   -- PROC_AXI's store FIFO is full
+    signal mem_busy : std_logic;   -- the same, for a store to the DDR range only
     signal ddr_addr_s : unsigned(31 downto 0);
-    signal addr : unsigned(31 downto 0);
 
 begin
 
@@ -238,7 +252,7 @@ begin
             REF_JITTER1      => 0.010
         )
         port map (
-            CLKOUT0  => clk_gen,  -- horloge sortante à 125x8/20 =  50MHz
+            CLKOUT0  => clk_gen,  -- horloge sortante à 125x8/10 = 100MHz
             LOCKED   => dcm_lock,
             CLKFBOUT => clk_fb,
             CLKFBIN  => clk_fb,
@@ -247,8 +261,61 @@ begin
             RST      => '0'
         );
 
-    rst <= reset or not dcm_lock;
     BUFG_proc : BUFG port map (O => clk_proc, I => clk_gen);
+
+    -- CPU and peripherals: the button, or the MMCM not locked
+    rst_async <= reset or not dcm_lock;
+
+    C_RST_SYNC : entity work.reset_sync
+        generic map (
+            STAGES => 16
+        )
+        port map (
+            clk     => clk_proc,
+            rst_in  => rst_async,
+            rst_out => rst
+        );
+
+    -- AXI and HDMI: power-up and clock loss only, never the button. The raster and
+    -- the DDR reader stay aligned only by counting pixels, so they must restart
+    -- together: resetting the reader alone rolls the picture for good, and can cut
+    -- AXI transactions in flight.
+    rst_axi_async <= not dcm_lock;
+
+    C_RST_AXI_SYNC : entity work.reset_sync
+        generic map (
+            STAGES => 16
+        )
+        port map (
+            clk     => clk_proc,
+            rst_in  => rst_axi_async,
+            rst_out => rst_axi
+        );
+
+    -- Board inputs are asynchronous to clk_proc, and the buttons bounce
+    C_PUSH_SYNC : entity work.sync_debounce
+        generic map (
+            WIDTH           => 3,
+            DEBOUNCE_CYCLES => DEBOUNCE_CYCLES
+        )
+        port map (
+            clk  => clk_proc,
+            rst  => rst,
+            din  => std_logic_vector(push),
+            dout => push_sync
+        );
+
+    C_SWITCH_SYNC : entity work.sync_debounce
+        generic map (
+            WIDTH           => 4,
+            DEBOUNCE_CYCLES => 0  -- read as levels: synchronizer only
+        )
+        port map (
+            clk  => clk_proc,
+            rst  => rst,
+            din  => std_logic_vector(switch),
+            dout => switch_sync
+        );
 
 
     --------------------
@@ -281,11 +348,17 @@ begin
             mem_dataout => mem_dataout,
             mem_we      => mem_we,
             mem_ce      => mem_ce,
+            mem_busy    => mem_busy,
 
             -- Debug Interface
             pout        => pout,
             pout_valid  => open
         );
+
+    -- Only DDR stores can wait (PROC_AXI's FIFO full). The CPU keeps the store
+    -- address on mem_addr meanwhile, so this decode holds.
+    mem_busy <= ddr_busy when mem_addr >= DDR_BASE and mem_addr <= DDR_HIGH
+                else '0';
 
     -- MEM_PROG led sw&push timer PLIC CLINT
     C_bus : PROC_bus
@@ -295,8 +368,8 @@ begin
             -- A MODIFIER
             -- Slave    0             1             2             3              4             5
             -- Name     RAM prog  |   IP led    |   IP pin    |   IP PLIC   |   IP_CLINT   |   DDR
-            BASE => ( X"0000_1000", X"3000_0000", X"3000_0008", X"0C00_0000", X"0200_0000", X"8000_0000"),
-            HIGH => ( X"0000_8FFF", X"3000_0004", X"3000_0008", X"1000_0000", X"0200_C000", X"8FFF_FFFF")
+            BASE => ( X"0000_1000", X"3000_0000", X"3000_0008", X"0C00_0000", X"0200_0000", DDR_BASE),
+            HIGH => ( X"0000_8FFF", X"3000_0004", X"3000_0008", X"1000_0000", X"0200_C000", DDR_HIGH)
         )
         port map (
             -- Clock/Reset
@@ -355,7 +428,7 @@ begin
 
             -- IOs
             led   => led,
-            switch => switch( 2 downto 0 ),
+            switch => unsigned(switch_sync( 2 downto 0 )),
 
             -- Debug Interface
             pout => pout
@@ -379,9 +452,22 @@ begin
             pin   => push_tmp
         );
 
-    push_tmp  <= X"000" & "0" & push & X"000" & switch;
-    push_or   <= push(0) or push(1) or push(2);
-    previous_push_or <= bus_datai(2)(16) or bus_datai(2)(17) or bus_datai(2)(18);
+    push_tmp  <= X"000" & "0" & unsigned(push_sync) & X"000" & unsigned(switch_sync);
+
+    -- Button interrupt: one-cycle pulse on the rising edge of "any button down"
+    push_or   <= push_sync(0) or push_sync(1) or push_sync(2);
+
+    push_edge: process (clk_proc)
+    begin
+        if rising_edge(clk_proc) then
+            if rst = '1' then
+                previous_push_or <= '0';
+            else
+                previous_push_or <= push_or;
+            end if;
+        end if;
+    end process push_edge;
+
     pppp <= push_or and not previous_push_or;
 
     C_PLIC: IP_PLIC
@@ -451,7 +537,8 @@ begin
             FIXED_IO_ps_srstb => FIXED_IO_ps_srstb,
 
             axi_clk => clk_proc,
-            axi_rst => '0',
+            -- PS_Link inverts it into every aresetn (config/ps_link.tcl)
+            axi_rst => rst_axi,
 
             hdmi_r => hdmi_r,
             hdmi_g => hdmi_g,
@@ -465,7 +552,8 @@ begin
 
             ddr_din => std_logic_vector(mem_dataout),
             ddr_we => bus_we(5),
-            ddr_axi_addr => std_logic_vector(ddr_addr_s)
+            ddr_axi_addr => std_logic_vector(ddr_addr_s),
+            ddr_busy => ddr_busy
         );
 
     ddr_addr_s <= "0000" & mem_addr(27 downto 0);
@@ -473,7 +561,8 @@ begin
     C_HDMI_simple : HDMI_simple
         port map(
             clk => clk, -- FPGA clock
-            rst => '0',
+            -- with the AXI side, so that the raster starts after the DDR reader
+            rst => rst_axi,
 
             channel_n => channel_n,
             channel_p => channel_p,

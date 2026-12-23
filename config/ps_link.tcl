@@ -236,6 +236,7 @@ proc create_root_design { parentCell } {
    CONFIG.POLARITY {ACTIVE_HIGH} \
  ] $axi_rst
   set ddr_axi_addr [ create_bd_port -dir I -from 31 -to 0 ddr_axi_addr ]
+  set ddr_busy [ create_bd_port -dir O ddr_busy ]
   set ddr_din [ create_bd_port -dir I -from 31 -to 0 ddr_din ]
   set ddr_we [ create_bd_port -dir I ddr_we ]
   set hdmi_b [ create_bd_port -dir O -from 7 -to 0 hdmi_b ]
@@ -1160,6 +1161,7 @@ proc create_root_design { parentCell } {
   connect_bd_net -net HDMI_AXI_0_r [get_bd_ports hdmi_r] [get_bd_pins HDMI_AXI_0/r]
   connect_bd_net -net HDMI_AXI_0_reset_mem_ack [get_bd_ports hdmi_reset_mem_ack] [get_bd_pins HDMI_AXI_0/reset_mem_ack]
   connect_bd_net -net HDMI_AXI_0_valid [get_bd_ports hdmi_ddr_valid] [get_bd_pins HDMI_AXI_0/valid]
+  connect_bd_net -net PROC_AXI_0_busy [get_bd_ports ddr_busy] [get_bd_pins PROC_AXI_0/busy]
   connect_bd_net -net addr_0_1 [get_bd_ports ddr_axi_addr] [get_bd_pins PROC_AXI_0/addr]
   connect_bd_net -net clk_0_1 [get_bd_ports axi_clk] [get_bd_pins HDMI_AXI_0/m00_axi_aclk] [get_bd_pins HDMI_AXI_0/s00_axi_aclk] [get_bd_pins PROC_AXI_0/clk] [get_bd_pins PROC_AXI_0/m_axi_aclk] [get_bd_pins axi_smc/aclk] [get_bd_pins axi_smc1/aclk] [get_bd_pins fifo_generator_0/wr_clk] [get_bd_pins processing_system7_0/M_AXI_GP0_ACLK] [get_bd_pins processing_system7_0/S_AXI_HP0_ACLK] [get_bd_pins processing_system7_0/S_AXI_HP2_ACLK]
   connect_bd_net -net din_0_1 [get_bd_ports ddr_din] [get_bd_pins PROC_AXI_0/din]

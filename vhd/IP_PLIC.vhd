@@ -27,10 +27,22 @@ entity IP_PLIC is
 end entity;
 
 architecture RTL of IP_PLIC is
+    -- Interrupt source IDs (RISC-V PLIC: ID 0 means "no interrupt").
+    -- With equal priorities the lowest ID wins, so the UART goes first.
+    constant ID_UART : natural := 1 ;
+    constant ID_PUSH : natural := 2 ;
+
     -- Registre du PLIC
     signal PLIC_pending_d, PLIC_pending_q : w32 ;
     signal PLIC_enable_d , PLIC_enable_q  : w32 ;
-    signal PLIC_claim_d  , PLIC_claim_q   : w32 ;
+
+    -- Previous value of each interrupt line, to detect its rising edge
+    signal uart_q, push_q : std_logic ;
+
+    -- ID a claim read returns, 0 if none. Computed from pending and enable, not
+    -- stored: if it could be 0 while meip = '1', the handler would have nothing
+    -- to acknowledge and would be re-entered forever.
+    signal claim_id : w32 ;
 
     signal tmp_datao_d, tmp_datao_q : w32 ;
 
@@ -77,8 +89,16 @@ architecture RTL of IP_PLIC is
     end function reg_to_store;
 begin
 
-    ADDR_word <= addr( 31 downto 2 ) & "00"; 
+    ADDR_word <= addr( 31 downto 2 ) & "00";
     datao <= tmp_datao_q;
+
+    claim_id <= to_unsigned(ID_UART, 32)
+                    when ( PLIC_pending_q(ID_UART) and PLIC_enable_q(ID_UART) ) = '1' else
+                to_unsigned(ID_PUSH, 32)
+                    when ( PLIC_pending_q(ID_PUSH) and PLIC_enable_q(ID_PUSH) ) = '1' else
+                w32_zero;
+
+    meip <= '1' when claim_id /= 0 else '0';
 
     synchrone: process (clk)
     begin
@@ -87,13 +107,15 @@ begin
                 -- Alors on mets les registres à zéro par défaut
                 PLIC_pending_q  <= w32_zero;
                 PLIC_enable_q   <= w32_zero;
-                PLIC_claim_q    <= w32_zero;
                 tmp_datao_q     <= w32_zero;
-            else 
+                uart_q          <= '0';
+                push_q          <= '0';
+            else
                 PLIC_pending_q <= PLIC_pending_d( 31 downto 1 ) & '0';
                 PLIC_enable_q  <= PLIC_enable_d( 31 downto 1 )  & '0';
-                PLIC_claim_q   <= PLIC_claim_d;
                 tmp_datao_q    <= tmp_datao_d;
+                uart_q         <= uart;
+                push_q         <= push;
             end if;
         end if;
     end process synchrone;
@@ -103,7 +125,6 @@ begin
         -- Les registres reprennent la même valeur par défaut
         PLIC_pending_d <= PLIC_pending_q;
         PLIC_enable_d  <= PLIC_enable_q;
-        PLIC_claim_d   <= PLIC_claim_q;
         tmp_datao_d    <= tmp_datao_q;
 
         if ce = '1' then
@@ -124,64 +145,34 @@ begin
                     tmp_datao_d <= PLIC_enable_q;
 
                 when x"0C20_0004" =>
-                    -- Registre pour claim l'interruption
-                    -- On vérifie si une écriture est demandé
-                    if we = '1' then
-                        PLIC_claim_d <= reg_to_store(PLIC_claim_q);
+                    -- Read = claim: return the ID and clear its pending bit
+                    -- (once per load: the CPU holds ce for a single cycle).
+                    -- Write = complete: ignored. There is no "in service" state
+                    -- to release, and acknowledging here too would drop an
+                    -- interrupt that arrived during the handler.
+                    if we = '0' then
+                        tmp_datao_d <= claim_id;
+                        if claim_id = ID_UART then
+                            PLIC_pending_d(ID_UART) <= '0';
+                        elsif claim_id = ID_PUSH then
+                            PLIC_pending_d(ID_PUSH) <= '0';
+                        end if;
                     end if;
-                    -- Lecture
-                    tmp_datao_d <= PLIC_claim_q;
-                    -- Une lecture est faite donc on doit claim l'interruption
-                    -- Par défaut on remet le registre de claim à 0
-                    PLIC_claim_d <= w32_zero;
-                    case PLIC_claim_q( 1 downto 0 ) is
-                        -- On décode le registre claim pour savoir quelle interruption
-                        -- enlevé du pending
-                        when "01" =>
-                            -- Uart
-                            PLIC_pending_d(1) <= '0';
-                            if PLIC_pending_q(2) = '1' then
-                                -- On reste en interruption tant que pending != 0
-                                PLIC_claim_d( 1 downto 0 ) <= "10";
-                            end if;
-                        when "10" =>
-                            -- Bouton poussoir
-                            PLIC_pending_d(2) <= '0';
-                            if PLIC_pending_q(1) = '1' then
-                                -- On reste en interruption tant que pending != 0
-                                PLIC_claim_d( 1 downto 0 ) <= "01";
-                            end if;
-                        when others => null;
-                    end case;
 
                 when others => null;
             end case;
         end if;
 
-        -- Les interruptions arrivent de manière synchrone dans les registres
-        if push = '1' then
-            -- L'ID des bouttons poussoir est 2.
-            PLIC_pending_d(2) <= push;
-            if PLIC_claim_q = 0 then
-                PLIC_claim_d( 1 downto 0 ) <= "10";
-            end if;
+        -- Edge-triggered gateways: one press is one interrupt, however long the
+        -- line stays high. Placed after the claim so that an edge in the claim
+        -- cycle is kept.
+        if push = '1' and push_q = '0' then
+            PLIC_pending_d(ID_PUSH) <= '1';
         end if;
-        -- On met l'uart en deuxième pour qu'elle soit prioritaire sur le push
-        if uart = '1' then
-            -- L'ID de l'UART est 1.
-            PLIC_pending_d(1) <= uart;
-            if PLIC_claim_q = 0 then
-                PLIC_claim_d( 1 downto 0 ) <= "01";
-            end if;
-        end if;
-
-        if not( (PLIC_pending_q and PLIC_enable_q) = 0 ) then
-            meip <= '1';
-        else
-            meip <= '0';
+        if uart = '1' and uart_q = '0' then
+            PLIC_pending_d(ID_UART) <= '1';
         end if;
 
     end process registre;
 
 end architecture;
-

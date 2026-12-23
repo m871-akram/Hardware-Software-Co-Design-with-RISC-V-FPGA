@@ -1,0 +1,12 @@
+# Paths of this machine: copy this file to config/local.mk, which git ignores and
+# every makefile reads, and uncomment the lines you need.
+
+# Prefix of the riscv64-unknown-elf toolchain.
+# Default: /usr if /usr/bin/riscv64-unknown-elf-as exists, else /opt/homebrew
+#RVDIR := /opt/homebrew
+
+# Folder of libfemto.a and cep_riscv/{crt.o,setup.o}, for LIB=libfemto builds only
+# (its headers are in ../include). It must be built for rv32i/ilp32: in the output of
+#     riscv64-unknown-elf-readelf -h -A <folder>/cep_riscv/crt.o
+# expect "Class: ELF32" and Tag_RISCV_arch "rv32i...". Default: $(RVDIR)/lib
+#LIBFEMTO_DIR := /path/to/riscv32-cep/lib

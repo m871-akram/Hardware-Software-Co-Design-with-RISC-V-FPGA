@@ -8,9 +8,6 @@ ifeq ($(filter $(TOP),$(TOP_OK)),)
 endif
 
 # Xilinx tools
-# ifeq ($(origin XILINX_VIVADO), undefined)
-#   $(error "Outils Xilinx introuvables, lancer source /bigsoft/Xilinx/Vivado/2019.1/settings64.sh")
-# endif
 XILINX_PREFIX ?= $(XILINX_VIVADO)/bin/
 
 # Log level
@@ -46,7 +43,7 @@ run: patch
 $(BIT_EMPTY_FILE): $(VHD_FILE) $(SCRIPT_BIT) |$(SYN_DIR) $(BIT_DIR)
 	$(call quiet-command, cd $(SYN_DIR) ; $(XILINX_PREFIX)vivado -mode batch -source $(SCRIPT_BIT) -nolog -nojournal -tclargs $(DEVICE) $(TOP), "Building bitstream..")
 	@ echo "Fréquence d'horloge maximale :"
-	@ slack=$$(cat .CEPcache/synth/$(TOP)_timing.rpt | awk '/Slack/{print $$4}' | sed -e 's/ns//');r=$$(cat .CEPcache/synth/$(TOP)_timing.rpt | awk '/Requirement/{print $$2}' | sed -e 's/ns//') ; t=$$(echo "scale=1;1000/($$r - $$slack)" | bc) ; echo "$$t MHz"
+	@ slack=$$(cat $(SYN_DIR)/$(TOP)_timing.rpt | awk '/Slack/{print $$4}' | sed -e 's/ns//');r=$$(cat $(SYN_DIR)/$(TOP)_timing.rpt | awk '/Requirement/{print $$2}' | sed -e 's/ns//') ; t=$$(echo "scale=1;1000/($$r - $$slack)" | bc) ; echo "$$t MHz"
 
 $(BIT_FILE): $(BIT_EMPTY_FILE) $(MEM_DIR)/prog.mem $(SYN_DIR)/map.mmi |$(BIT_DIR)
 	$(call quiet-command, $(XILINX_PREFIX)updatemem -debug -force --meminfo $(SYN_DIR)/map.mmi --data $(MEM_DIR)/prog.mem --proc "C_RAM_PROG/XPM_RAM/xpm_memory_base_inst" --bit $< --out $@, "Patching bitstream..")

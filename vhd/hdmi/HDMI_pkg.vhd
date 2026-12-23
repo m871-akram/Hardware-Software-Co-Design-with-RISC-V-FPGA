@@ -104,7 +104,7 @@ package HDMI_pkg is
 	constant HDMI_AVI_zero : HDMI_avi := (
 		Y	=> "00",
 		A	=> '1',
-		B	=> "11", -- bar info data valid
+		B	=> "00", -- no bar data: the picture fills the 1280x720 frame
 		S	=> "00",
 		C	=> "00",
 		M	=> "10", -- 16/9 eme
@@ -113,10 +113,10 @@ package HDMI_pkg is
 		PR	=> "0000",
 		VIC	=> "0000100",
 
-		end_top_bar => to_unsigned(30, 16),
-		start_bottom_bar => to_unsigned(751, 16),
-		end_left_bar => to_unsigned(370, 16),
-		start_right_bar => to_unsigned(1651, 16),
+		end_top_bar => to_unsigned(0, 16),
+		start_bottom_bar => to_unsigned(0, 16),
+		end_left_bar => to_unsigned(0, 16),
+		start_right_bar => to_unsigned(0, 16),
 
 		version => to_unsigned(2, 8),
 		length => to_unsigned(13, 5)
@@ -287,15 +287,6 @@ package HDMI_pkg is
 		);
 	end component ClockGenApprox;
 
-	component GeneRGB is
-		port(
-			x : in signed(12 downto 0);
-			y : in signed(12 downto 0);
-			r : out video_signal;
-			g : out video_signal;
-			b : out video_signal
-		);
-	end component GeneRGB;
 	component VIC_Interpreter is
 		port (
 			VIC : in std_logic_vector(6 downto 0);

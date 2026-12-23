@@ -26,7 +26,7 @@ package PKG is
 
 ----------- Types ----------
     type ALU_op_type is (
-        ALU_plus,  
+        ALU_plus,
         ALU_minus,
         UNDEFINED
     );
@@ -37,7 +37,7 @@ package PKG is
         UNDEFINED
     );
     type ALU_Y_select is   (
-        ALU_Y_immI,   
+        ALU_Y_immI,
         ALU_Y_rf_rs2,
         UNDEFINED
     );
@@ -49,7 +49,7 @@ package PKG is
         UNDEFINED
     );
     type SHIFTER_Y_select is   (
-        SHIFTER_Y_ir_sh,   
+        SHIFTER_Y_ir_sh,
         SHIFTER_Y_rs2,
         UNDEFINED
     );
@@ -72,7 +72,7 @@ package PKG is
     );
 
     type AD_Y_select is   (
-        AD_Y_immI,   
+        AD_Y_immI,
         AD_Y_immS,
         UNDEFINED
     );
@@ -103,7 +103,7 @@ package PKG is
         TO_PC_Y_cst_x04,
         UNDEFINED
     );
-                    
+
     type ADDR_select is (
         ADDR_from_pc,
         ADDR_from_ad,
@@ -157,6 +157,7 @@ package PKG is
         CSR_sel             : CSR_select;
         MEPC_sel            : MEPC_select;
 
+        -- mstatus.MIE (bit 3) : mret écrit 1, l'entrée en trap écrit 0 (annexe C.3)
         MSTATUS_mie_set     : std_logic;
         MSTATUS_mie_reset   : std_logic;
 
@@ -229,41 +230,6 @@ package PKG is
             we   : in  std_logic
         );
     end component;
-
-
-    -- RAM 16 bits Dual Port
-    component RAM16DP
-        generic (
-            -- Memory configuration
-            MEMORY_SIZE : positive := 16#1000#;
-
-            -- Memory initialization
-            FILE_NAME   : string   := "none"
-        );
-        port (
-            -- Clock/Reset
-            clkA  : in  std_logic;
-            rstA  : in  std_logic;
-            clkB  : in  std_logic;
-            rstB  : in  std_logic;
-
-            -- Port A: Memory slave interface
-            addrA : in  waddr;
-            doA   : out w16;
-            diA   : in  w16;
-            ceA   : in  std_logic;
-            weA   : in  std_logic;
-
-            -- Port B: Memory slave interface
-            addrB : in  waddr;
-            doB   : out w16;
-            diB   : in  w16;
-            ceB   : in  std_logic;
-            weB   : in  std_logic
-        );
-    end component;
-
-
     component IP_ITPush
         port (
             -- Clock/Reset
@@ -303,6 +269,8 @@ package PKG is
             mem_dataout : out w32;
             mem_we      : out std_logic;
             mem_ce      : out std_logic;
+            -- Store back-pressure (see CPU.vhd)
+            mem_busy    : in  std_logic := '0';
 
             -- Debug interface
             pout        : out w32;
@@ -323,7 +291,10 @@ package PKG is
 
             -- PC to PC interface
             cmd    : out PO_cmd;
-            status : in  PO_status
+            status : in  PO_status;
+
+            -- Store back-pressure (see CPU.vhd)
+            mem_busy : in std_logic := '0'
         );
     end component CPU_PC;
 
@@ -426,7 +397,7 @@ package PKG is
             datai : in  w32;
             datao : out w32;
             we    : in  std_logic;
-            ce    : in  std_logic 
+            ce    : in  std_logic
         );
     end component IP_PLIC;
 
@@ -450,7 +421,7 @@ package PKG is
             datai  : in  w32;
             datao  : out w32;
             we     : in  std_logic;
-            ce     : in  std_logic 
+            ce     : in  std_logic
         );
     end component IP_CLINT;
 

@@ -49,12 +49,36 @@ architecture structural of HDMI_simple is
 	signal channel : std_logic_vector(2 downto 0);
 	signal rst_controller : std_logic;
 	signal inter_ack : std_logic;
-	signal debug_controller : std_logic_vector(3 downto 0);
+
+	signal rst_async : std_logic;
+	signal rst_meta : std_logic := '1';
+	signal rst_sync : std_logic := '1';
+	attribute ASYNC_REG : string;
+	attribute ASYNC_REG of rst_meta : signal is "TRUE";
+	attribute ASYNC_REG of rst_sync : signal is "TRUE";
 
 begin
 	out_pixel_clk <= pixel_clk;
 
-	rst_controller <= rst or (not dcm_lock);
+	-- rst and dcm_lock are asynchronous to pixel_clk, but HDMI_PC, HDMI_PO and the
+	-- encoders use the reset synchronously and every OSERDESE2 must leave reset on
+	-- the same CLKDIV edge (UG471). If HDMI_PC saw the release one edge before
+	-- HDMI_PO, its first countdown load would be lost: no video for 2^32 cycles
+	-- (~58 s). So: assert asynchronously (even with no clock), release synchronously.
+	rst_async <= rst or (not dcm_lock);
+
+	rst_sync_p : process (pixel_clk, rst_async)
+	begin
+		if rst_async = '1' then
+			rst_meta <= '1';
+			rst_sync <= '1';
+		elsif rising_edge(pixel_clk) then
+			rst_meta <= '0';
+			rst_sync <= rst_meta;
+		end if;
+	end process rst_sync_p;
+
+	rst_controller <= rst_sync;
 	out_en <= '1';
 	scl <= '0';
 	sda <= '0';

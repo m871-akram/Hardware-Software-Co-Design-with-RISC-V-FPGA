@@ -1,36 +1,37 @@
 # TAG = csrrwi
+# uimm sits in the rs1 field, so the registers it names (x20 for 0x14, x28 for
+# 0x1C, x8 for 0x08, x16 for 0x10) hold other values: a CPU that writes rs1
+# instead of the immediate is caught. uimm = 0 must still write.
+# mtvec and mepc force bits 1:0 to 0: the values used are multiples of 4.
     .text
-    lui x31 , 0xF
-
-    lui x1, %hi(traitant)
-    addi x1, x1, %lo(traitant)
-
-    csrrw x0, mtvec, x1
-    addi x1, x0, 1 << 3
-    
-    csrrs x0, mstatus, x1 
-    addi x1, x0, 1 << 2 
-    lui x2, 0x0c002
-    sw x1, 0(x2)
-
-    addi x1, x0, 0x7ff
-    addi x1, x1, 1
-
-    csrrs x0, mie, x1
-    addi x2, x0, 0
-
-attente:
-    beq x2, x0, attente 
-    addi x31, x0, 0x5ad 
-    j attente
-
-traitant:
-    addi x2, x0, 1 
-    lui x3, 0x0c200 
-    addi x3, x3, 4
-    lw x1, 0(x3)
-    mret
-    # max_cycle 50
+    li     x1, 0x12345678
+    li     x20, 0x0000ABC0
+    li     x28, 0x0000DEF0
+    li     x8,  0x00000F00
+    li     x16, 0x0000DE00
+    csrrw  x0,  mtvec, x1      # start value: mtvec = 12345678
+    csrrwi x31, mtvec, 0x14    # old: 12345678, mtvec = 00000014
+    csrrwi x31, mtvec, 0x1C    # old: 00000014, mtvec = 0000001C (bit 4 set, still positive)
+    csrrwi x31, mtvec, 0       # old: 0000001C, mtvec = 0 (uimm = 0 still writes)
+    csrrwi x31, mtvec, 0x08    # old: 00000000 (proves the zero write), mtvec = 00000008
+    csrrwi x0,  mtvec, 0x10    # rd = x0: write only, mtvec = 00000010
+    csrrs  x31, mtvec, x0      # 00000010
+    csrrw  x0,  mepc, x1       # mepc = 12345678
+    csrrwi x31, mepc, 0x1C     # old: 12345678, mepc = 0000001C
+    csrrwi x31, mepc, 0x14     # old: 0000001C, mepc = 00000014
+    csrrs  x31, mepc, x0       # 00000014
+    csrrs  x31, mtvec, x0      # 00000010: the mepc writes left mtvec alone
+done:
+    j      done
+    # max_cycle 300
     # pout_start
-    # 0000F000              
+    # 12345678
+    # 00000014
+    # 0000001C
+    # 00000000
+    # 00000010
+    # 12345678
+    # 0000001C
+    # 00000014
+    # 00000010
     # pout_end
