@@ -9,8 +9,10 @@
 --      machine external = 0x8000000B, machine timer = 0x80000007;
 --      external wins when both are pending and enabled; a pending source
 --      that is not enabled in mie is ignored;
---   3. the timer still fires when mtime reaches mtimecmp, and writing
---      mtimecmp clears MTIP.
+--   3. the timer fires when mtime reaches mtimecmp and never before: MTIP
+--      is 0 on every cycle while mtime < mtimecmp, and 1 at the latest one
+--      cycle after mtime reaches mtimecmp (this registered MTIP: exactly
+--      then); writing mtimecmp clears MTIP.
 -- =============================================================================
 library ieee;
 use ieee.std_logic_1164.all;
@@ -68,6 +70,9 @@ begin
 
     stim : process
         variable now_lo : w32;
+        variable mt     : w32;   -- the bench's copy of mtime_q (low half)
+        variable cmp    : w32;   -- the programmed mtimecmp (high half 0)
+        variable rd     : w32;
 
         procedure tick is
         begin
@@ -149,17 +154,41 @@ begin
         expect_cause(x"0000_0000", x"0000_0000", '0', x"0000_0000",
                      "2: nothing pending");
 
-        -- 3. The timer still works --------------------------------------------
+        -- 3. The timer fires when mtime reaches mtimecmp, never before --------
+        -- Timing of this RTL: bus_read returns the mtime_q of the cycle before
+        -- its clock edge, so after it mtime_q = now_lo + 1, and each tick adds
+        -- 1 (mt follows it).  mtip_q latches "mtime_q >= mtimecmp_q" of the
+        -- cycle before, so MTIP rises one tick after mtime_q = mtimecmp.
         bus_read(A_MTIME_LO, now_lo);
-        bus_write(A_CMP_LO, now_lo + 40);   -- high half is still FFFFFFFF: no match yet
-        bus_write(A_CMP_HI, x"0000_0000");  -- now mtimecmp = mtime + 40
-        tick;
-        assert mtip = '0' report "3: MTIP before mtime reaches mtimecmp" severity failure;
-        for i in 1 to 60 loop
-            exit when mtip = '1';
+        mt  := now_lo + 1;
+        cmp := now_lo + 40;
+        bus_write(A_CMP_LO, cmp);           -- high half is still FFFFFFFF: no match yet
+        mt  := mt + 1;
+        bus_write(A_CMP_HI, x"0000_0000");  -- now mtimecmp = cmp
+        mt  := mt + 1;
+        -- an interrupt that comes early is a bug: check every single cycle
+        while mt < cmp loop
+            assert mtip = '0'
+                report "3: MTIP set while mtime = mtimecmp - " &
+                       integer'image(to_integer(cmp - mt)) & ": the timer fired early"
+                severity failure;
             tick;
+            mt := mt + 1;
         end loop;
-        assert mtip = '1' report "3: MTIP never rose" severity failure;
+        -- mtime_q = mtimecmp now.  A combinational MTIP would already be 1 (the
+        -- spec's "mtime >= mtimecmp"); this registered one is still 0.  One
+        -- tick later it must be 1.
+        tick;
+        mt := mt + 1;
+        assert mtip = '1'
+            report "3: MTIP still 0 one cycle after mtime reached mtimecmp" severity failure;
+        -- the bench's mtime count must match the CLINT's, or the window above
+        -- was checked at the wrong place
+        bus_read(A_MTIME_LO, rd);
+        assert rd = mt
+            report "3: bench lost track of mtime: read 0x" & to_hstring(rd) &
+                   ", expected 0x" & to_hstring(mt)
+            severity failure;
         bus_write(A_CMP_HI, x"FFFF_FFFF");  -- push the deadline away
         tick;
         assert mtip = '0' report "3: writing mtimecmp must clear MTIP" severity failure;

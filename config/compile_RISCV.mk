@@ -163,7 +163,26 @@ $(SIM_DIR)/%: %.c $(MEM_DIR)/%.mem
 
 .PRECIOUS: $(MEM_DIR)/%.elf
 
-.PHONY: clean clean_femto realclean mem_files $(MEM_DIR)/prog.mem check_libfemto
+.PHONY: clean clean_femto realclean mem_files $(MEM_DIR)/prog.mem check_libfemto check_toolchain
+
+# Clear message instead of a bare "riscv64-unknown-elf-as: No such file or
+# directory" on every program when RVDIR does not lead to the toolchain, e.g.
+# a shell that still exports the course's old RVDIR=/matieres/3MMCEP/riscv
+# (a riscv32 toolchain). It is an order-only prerequisite of the rules that
+# run the tools, so it runs on every compile (even when the cache is warm)
+# but never for help or clean.
+RVDIR_FROM := $(patsubst file,config/local.mk or the default in config/directory.mk,$(origin RVDIR))
+check_toolchain:
+	@if [ ! -x "$(TOOLCHAIN_DIR)/$(PREFIX)as" ]; then \
+	  echo "ERROR: RISC-V toolchain not found: $(TOOLCHAIN_DIR)/$(PREFIX)as does not exist." >&2; \
+	  echo "       RVDIR = '$(RVDIR)' (set by: $(RVDIR_FROM))." >&2; \
+	  echo "       RVDIR must be the prefix of a riscv64-unknown-elf toolchain: the tools used" >&2; \
+	  echo "       are \$$RVDIR/bin/riscv64-unknown-elf-{as,gcc,ld,objdump}. The course's old" >&2; \
+	  echo "       riscv32 toolchain (RVDIR=/matieres/3MMCEP/riscv) does not provide them." >&2; \
+	  echo "       Fix: unset RVDIR (check your shell startup files) to use the default," >&2; \
+	  echo "       or set RVDIR in config/local.mk: see config/local.mk.example." >&2; \
+	  exit 1; \
+	fi
 
 # Clear message instead of the linker's "cannot find crt.o"
 check_libfemto:
@@ -179,19 +198,19 @@ check_libfemto:
 #	bin/rebuild_femto.sh ENV=ENV_FPGA
 #endif
 
-$(MEM_DIR)/%.o: %.c $(BUILD_DEPS) |$(MEM_DIR)
+$(MEM_DIR)/%.o: %.c $(BUILD_DEPS) |$(MEM_DIR) check_toolchain
 	$(call quiet-command,\
 	$(CC) $(CFLAGS) -c $< -o $@ , "  CC $(CC)  $(CFLAGS) -c -o $@  $<")
 
-$(MEM_DIR)/%.o: %.s $(BUILD_DEPS) |$(MEM_DIR)
+$(MEM_DIR)/%.o: %.s $(BUILD_DEPS) |$(MEM_DIR) check_toolchain
 	$(call quiet-command,\
 	$(AS) $(ASFLAGS) -o $@ $<, "  AS $(AS) $(ASFLAGS) -o $@     $<")
 
-$(MEM_DIR)/%.elf: $(MEM_DIR)/%.o $(femtolibs) $(LDS) $(BUILD_DEPS) | $(FEMTO_CHECK)
+$(MEM_DIR)/%.elf: $(MEM_DIR)/%.o $(femtolibs) $(LDS) $(BUILD_DEPS) | check_toolchain $(FEMTO_CHECK)
 	$(call quiet-command,\
 	$(LD) $(LDFLAGS) $< $(libs) -o $@ , "  LD $(LD)    $(LDFLAGS) -o $@ $(libs) $<")
 
-$(MEM_DIR)/%.mem: $(MEM_DIR)/%.elf $(OBTOMEM) |$(MEM_DIR)
+$(MEM_DIR)/%.mem: $(MEM_DIR)/%.elf $(OBTOMEM) |$(MEM_DIR) check_toolchain
 	$(call quiet-command,\
 	$(OBJDUMP) $(ODFLAGS) $< | awk -f $(OBTOMEM) > $@,)
 

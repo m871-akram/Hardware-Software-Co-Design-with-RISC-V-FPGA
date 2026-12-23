@@ -117,6 +117,14 @@ architecture bench of tb_hdmi_stream is
     constant H_ACTIVE : natural := 1280;
     constant H_TOTAL : natural := 1650;
     constant H_SYNC : natural := 40;
+    -- TODO: known, pre-existing one-character sync lead.  cmd.hsync/vsync go to
+    -- the encoders without the 1-cycle delay that data_type_q and ctl_q get in
+    -- HDMI_PO, so HSYNC/VSYNC lead the data by one character: hence 109/221
+    -- here instead of CEA-861's 110/220 for 720p60.  A future fix registers
+    -- hsync/vsync next to ctl_q in HDMI_PO; then H_FP = 110 and H_BP = 220, and
+    -- the vertical counts move by one too: V_FP_CHARS = 5 * H_TOTAL + 1 and
+    -- V_BP_CHARS = 20 * H_TOTAL + 370 (checked by running this bench with that
+    -- change applied).
     constant H_FP : natural := 109;          -- CEA-861: 110 (see header note)
     constant H_BP : natural := 221;          -- CEA-861: 220 (counted up to the first video character)
     constant V_ACTIVE : natural := 720;

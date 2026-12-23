@@ -27,6 +27,12 @@
 --   3. underflow: the FIFO is starved in the middle of a line.  HDMI_AXI must drop
 --      valid, show nothing it does not have, and then resume with the very next
 --      pixel: no pixel lost or repeated.  HDMI_AXI must never read an empty FIFO.
+--   4. HDMI reset while the FIFO holds data: in the middle of a video line the
+--      HDMI reset (rst) is pulsed for ~20 pixel clocks; the AXI reset stays off.
+--      reset_mem flushes the FIFO and the model restarts at framebuffer word 0,
+--      so HDMI_AXI must also forget the word it had prefetched: the first video
+--      character of the first frame after the restart must be pixel (0,0), and
+--      that whole frame must line up again (same checks as 1 and 2).
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -125,6 +131,8 @@ architecture bench of tb_hdmi_align is
     signal f_dout : std_logic_vector(63 downto 0) := (others => '0');
     signal f_rd_en, f_empty, f_valid, f_prog_full : std_logic;
     signal starve : boolean := false;        -- stop refilling the FIFO (underflow test)
+    signal f_count : natural := 0;           -- words in the FIFO model
+    signal hdmi_reset : boolean := false;    -- the checker asks for an HDMI reset (check 4)
 
     signal channel_n, channel_p : std_logic_vector(2 downto 0);
     signal clk_p, clk_n, out_en, scl, sda : std_logic;
@@ -132,6 +140,7 @@ architecture bench of tb_hdmi_align is
     signal done : boolean := false;
     signal errors : natural := 0;             -- written by the checker only
     signal fifo_bad_reads : natural := 0;     -- reads of an empty FIFO by HDMI_AXI
+    signal fifo_flushes : natural := 0;       -- resets that threw away FIFO data
 
     -- AXI tie-offs
     signal s_rdata : std_logic_vector(31 downto 0);
@@ -195,6 +204,15 @@ architecture bench of tb_hdmi_align is
     begin
         return to_hstring(v);
     end function;
+
+    -- prefix of the messages of check 4 (frames are counted again from 1)
+    function phase_tag(phase : natural) return string is
+    begin
+        if phase = 4 then
+            return "after the HDMI reset: ";
+        end if;
+        return "";
+    end function;
 begin
     clk <= not clk after T_PIX / 2 when not done;
 
@@ -205,6 +223,12 @@ begin
         wait for 300 ns;
         axi_resetn <= '1';
         wait for 207 ns;                      -- release at an arbitrary phase
+        rst <= '0';
+        -- check 4: HDMI reset in the middle of a frame, when the checker asks
+        -- for it; the AXI reset (axi_resetn) is not touched
+        wait until hdmi_reset;
+        rst <= '1';
+        wait for 20 * T_PIX + 5 ns;           -- ~20 pixel clocks, released between two edges
         rst <= '0';
         wait;
     end process;
@@ -306,10 +330,15 @@ begin
         variable rd_ptr, wr_ptr, count : natural := 0;
         variable next_word : natural := 0;
         variable bad_reads : natural := 0;
+        variable flushes : natural := 0;
     begin
         if rising_edge(pclk) then
             f_valid <= '0';
             if reset_mem = '1' then
+                if count > 0 then
+                    flushes := flushes + 1;       -- data thrown away (check 4)
+                    fifo_flushes <= flushes;
+                end if;
                 rd_ptr := 0;
                 wr_ptr := 0;
                 count := 0;
@@ -347,6 +376,7 @@ begin
             else
                 f_prog_full <= '0';
             end if;
+            f_count <= count;
         end if;
     end process;
 
@@ -363,7 +393,9 @@ begin
         variable got, want : natural;
         variable err : natural := 0;
         variable checked : natural := 0;
-        variable phase : natural := 0;           -- 0 = alignment, 1 = starving, 2 = after starving
+        -- 0 = alignment, 1 = starving, 2 = after starving, 3 = waiting for the
+        -- middle of a line to reset the HDMI, 4 = alignment after the reset
+        variable phase : natural := 0;
         variable starve_cycles : natural := 0;
         variable last_p : integer := -1;          -- last pixel number shown (underflow phase)
         variable blue_chars : natural := 0;
@@ -384,7 +416,7 @@ begin
                 if in_video then
                     in_video := false;
                     if col /= WIDTH then
-                        fail("frame " & integer'image(frame) & " line " & integer'image(vline) &
+                        fail(phase_tag(phase) & "frame " & integer'image(frame) & " line " & integer'image(vline) &
                              ": " & integer'image(col) & " video characters, expected " & integer'image(WIDTH));
                     end if;
                     if phase = 2 then
@@ -403,7 +435,7 @@ begin
                     col := 0;
                     if vsync_seen then
                         if frame >= 1 and vline /= HEIGHT - 1 then
-                            fail("frame " & integer'image(frame) & " had " & integer'image(vline + 1) &
+                            fail(phase_tag(phase) & "frame " & integer'image(frame) & " had " & integer'image(vline + 1) &
                                  " video lines, expected " & integer'image(HEIGHT));
                         end if;
                         vsync_seen := false;
@@ -419,23 +451,35 @@ begin
                               string'(" pixels; now starving the FIFO"));
                         writeline(output, l);
                     end if;
+                    if frame = 2 and vline = 1 and phase = 4 then
+                        write(l, string'("after the HDMI reset: alignment checked on ") & integer'image(checked) &
+                              string'(" pixels"));
+                        writeline(output, l);
+                        errors <= err;
+                        done <= true;
+                    end if;
                 end if;
             elsif in_video then
                 -- one video pixel: ch2 = red, ch1 = green, ch0 = blue
                 rgb := tmds_decode(tap_ch2) & tmds_decode(tap_ch1) & tmds_decode(tap_ch0);
-                if phase = 0 then
+                if phase = 0 or phase = 4 then
                     want := vline * WIDTH + col;
+                    if phase = 4 and checked = 0 then
+                        write(l, string'("after the HDMI reset: the first video character is 0x") & hex24(rgb) &
+                              string'(" (pixel (0,0) is 0x") & hex24(pixel_colour(0)) & string'(")"));
+                        writeline(output, l);
+                    end if;
                     if rgb /= pixel_colour(want) and err >= MAX_ERRORS_SHOWN then
                         err := err + 1;                  -- (do not build messages nobody reads)
                     elsif rgb /= pixel_colour(want) then
                         if rgb(23) = '1' then
                             got := to_integer(unsigned(rgb(20 downto 11))) * WIDTH + to_integer(unsigned(rgb(10 downto 0)));
-                            fail("frame " & integer'image(frame) & " line " & integer'image(vline) &
+                            fail(phase_tag(phase) & "frame " & integer'image(frame) & " line " & integer'image(vline) &
                                  " column " & integer'image(col) & " shows pixel (x=" &
                                  integer'image(got mod WIDTH) & ", y=" & integer'image(got / WIDTH) &
                                  "), expected (x=" & integer'image(col) & ", y=" & integer'image(vline) & ")");
                         else
-                            fail("frame " & integer'image(frame) & " line " & integer'image(vline) &
+                            fail(phase_tag(phase) & "frame " & integer'image(frame) & " line " & integer'image(vline) &
                                  " column " & integer'image(col) & " shows colour 0x" & hex24(rgb) &
                                  ", not a framebuffer pixel; expected (x=" & integer'image(col) &
                                  ", y=" & integer'image(vline) & ")");
@@ -479,8 +523,28 @@ begin
                 if blue_chars = 0 then
                     fail("the FIFO never ran dry: the underflow test did not test anything");
                 end if;
-                errors <= err;
-                done <= true;
+                phase := 3;
+            end if;
+
+            -- check 4: reset the HDMI in the middle of the next video line, while
+            -- the FIFO holds data and HDMI_AXI holds a prefetched word (valid)
+            if phase = 3 and in_video and col = WIDTH / 2 then
+                write(l, string'("now resetting the HDMI in the middle of a line (FIFO: ") &
+                      integer'image(f_count) & string'(" words, valid = ") & std_logic'image(valid) &
+                      string'(")"));
+                writeline(output, l);
+                if f_count = 0 or valid /= '1' then
+                    fail("no data in the FIFO or in HDMI_AXI at the HDMI reset: check 4 would not test anything");
+                end if;
+                hdmi_reset <= true;
+                phase := 4;
+                -- the video restarts with a new frame: forget the current one
+                in_video := false;
+                guard_run := 0;
+                vsync_seen := false;
+                frame := 0;
+                vline := -1;
+                checked := 0;
             end if;
         end if;
     end process;
@@ -488,13 +552,16 @@ begin
     finish : process
         variable l : line;
     begin
-        wait until done for 40 ms;
+        wait until done for 60 ms;
         if not done then
             report "TIMEOUT: the checks did not complete (no video?)" severity failure;
         end if;
         assert fifo_bad_reads = 0
             report "HDMI_AXI read the FIFO " & integer'image(fifo_bad_reads) &
                    " time(s) while it was empty (underflow read)" severity failure;
+        assert fifo_flushes >= 1
+            report "the HDMI reset never flushed a FIFO holding data: check 4 did not test anything"
+            severity failure;
         assert errors = 0
             report "tb_hdmi_align: " & integer'image(errors) & " error(s)" severity failure;
         write(l, string'("tb_hdmi_align: PASS"));

@@ -10,7 +10,9 @@
     li     x3, 0xF0000000
     csrrw  x0,  mtvec, x1      # start value: mtvec = 12345678
     csrrs  x31, mtvec, x2      # old: 12345678, mtvec = 12345678 OR 0F0F0F0C = 1F3F5F7C
-    csrrs  x31, mtvec, x0      # rs1 = x0: read only, 1F3F5F7C
+    csrrs  x31, mtvec, x0      # rs1 = x0 leaves mtvec unchanged: 1F3F5F7C (here a write of
+                               # the same value would be invisible; the no-write rule matters
+                               # for CSRs with side effects)
     csrrs  x0,  mtvec, x3      # rd = x0 still writes: mtvec = FF3F5F7C
     csrrs  x31, mtvec, x0      # FF3F5F7C
     csrrs  x31, mtvec, x2      # bits of x2 already set: old FF3F5F7C, mtvec unchanged

@@ -13,8 +13,10 @@
     csrrw  x0,  mtvec, x1      # start value: mtvec = 12345600
     csrrsi x31, mtvec, 0x14    # old: 12345600, mtvec = 12345614
     csrrsi x31, mtvec, 0x1C    # old: 12345614, mtvec = 1234561C (bits 2 and 4 stay set)
-    csrrsi x31, mtvec, 0       # uimm = 0: read only, 1234561C
-    csrrsi x31, mtvec, 0       # still 1234561C: the previous read wrote nothing
+    csrrsi x31, mtvec, 0       # uimm = 0: reads 1234561C
+    csrrsi x31, mtvec, 0       # uimm = 0 left mtvec unchanged: 1234561C (here a write of
+                               # the same value would be invisible; the no-write rule matters
+                               # for CSRs with side effects)
     csrrw  x0,  mtvec, x1      # back to 12345600
     csrrsi x0,  mtvec, 0x08    # rd = x0 still writes: mtvec = 12345608
     csrrsi x31, mtvec, 0       # 12345608

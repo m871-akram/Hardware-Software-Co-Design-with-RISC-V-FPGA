@@ -117,13 +117,18 @@ LDFLAGS_SIM := -nostartfiles -nodefaultlibs \
 # Compile Space Invaders for GHDL simulation (320x240, fast timer, no libfemto)
 compile_invaders_sim: mem/invaders_sim.mem
 
+# make only compares file dates, so the files that set the flags and the
+# toolchain (this Makefile, directory.mk, local.mk) and the tools that shape
+# the output (linker script, objtomem.awk) are prerequisites too: changing
+# one of them rebuilds, like BUILD_DEPS in config/compile_RISCV.mk.
 mem/invaders_sim.elf: program/invaders/invaders.c program/invaders/invaders.h \
-                      program/invaders/cep_platform.h config/invaders_sim.ld
+                      program/invaders/cep_platform.h config/invaders_sim.ld \
+                      Makefile config/directory.mk $(wildcard config/local.mk)
 	@mkdir -p mem
 	$(CC_SIM) $(CFLAGS_SIM) $(LDFLAGS_SIM) \
 	    -o $@ program/invaders/invaders.c -lgcc
 
-mem/invaders_sim.mem: mem/invaders_sim.elf
+mem/invaders_sim.mem: mem/invaders_sim.elf $(OBTOMEM)
 	$(OBJDUMP_SIM) --section=.text --section=.data --section=.rodata \
 	               --section=.bss --section=.sdata -s $< \
 	    | awk -f $(OBTOMEM) > $@

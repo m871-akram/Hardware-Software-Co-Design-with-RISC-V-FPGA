@@ -65,6 +65,7 @@ BEGIN {
     }
     # En toute logique on pourrait mettre là le nom de section, mais
     # ça dépend de la locale, donc pour l'instant on laisse tomber
+    seen_section = 1
     in_section = 1
     first_line = 1
     last_was_partial = 0
@@ -120,7 +121,18 @@ in_section && /^[ \t]+[0-9a-f]+[ \t]/ {
 }
 
 END {
-    if (content && !failed) {
+    if (failed) {
+        exit 1
+    }
+    # No section at all: empty or foreign input, typically an objdump that
+    # failed. In "objdump ... | awk -f objtomem.awk > x.mem" the pipeline's
+    # status is awk's (no pipefail), so awk must fail here, otherwise make
+    # keeps an empty .mem as if the build had worked.
+    if (!seen_section) {
+        print("objtomem.awk: no section found in objdump output") > "/dev/stderr"
+        exit 1
+    }
+    if (content) {
         writemem(start_addr, content)
     }
 }
