@@ -160,7 +160,13 @@ begin
             when S_Fetch =>
                 -- IR <- mem_datain
                 cmd.IR_we <= '1';
-                if status.IT then state_d <= S_IT; 
+                if status.IT then
+                    -- mcause est capturé ici, dans le cycle qui décide le trap :
+                    -- irq vaut '1' dans ce cycle, alors qu'au cycle suivant
+                    -- (S_IT) il a pu retomber (écriture de mtime par exemple)
+                    -- et la cause lue serait 0. Seul endroit où mcause change.
+                    cmd.cs.MCAUSE_we <= '1';
+                    state_d <= S_IT;
                 else 
                    state_d <= S_Decode;
                 end if;
@@ -325,6 +331,8 @@ begin
                             state_d <= S_Error;
                         end if;
                     elsif status.IR(14 downto 12) = "100" then   -- réservé
+                        -- (redondant : la liste blanche des CSR et le else final
+                        -- l'envoient déjà en erreur ; gardé pour la lisibilité)
                         state_d <= S_Error;
                     elsif not CSR_implemented(status.IR(31 downto 20)) then
                         -- CSR inexistant : erreur dès le décodage, rien n'est
@@ -797,7 +805,6 @@ begin
                 cmd.cs.MEPC_sel <= MEPC_from_pc;
                 cmd.cs.CSR_we <= CSR_mepc;
                 cmd.cs.MSTATUS_mie_reset <= '1';   -- MPIE <- MIE, MIE <- 0
-                cmd.cs.MCAUSE_we <= '1';           -- seul endroit où mcause change
                 cmd.PC_sel <= PC_mtvec;
                 cmd.PC_we <= '1';
                 state_d <= S_Pre_Fetch;

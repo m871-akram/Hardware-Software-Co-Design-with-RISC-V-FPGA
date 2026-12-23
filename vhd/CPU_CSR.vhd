@@ -98,8 +98,8 @@ begin
         mtvec_d   <= mtvec_q;
         mepc_d    <= mepc_q;
 
-        -- Gestion de mcause : écrit uniquement à l'entrée en trap (S_IT),
-        -- avec la cause donnée par les périphériques. Avant, il recopiait la
+        -- Gestion de mcause : écrit uniquement dans le cycle qui décide le
+        -- trap (S_Fetch avec IT), avec la cause donnée par les périphériques. Avant, il recopiait la
         -- cause à chaque cycle où irq = '1', même sans trap (MIE = 0), et
         -- pouvait donc changer pendant que le traitant le lisait.
         if cmd.MCAUSE_we = '1' then

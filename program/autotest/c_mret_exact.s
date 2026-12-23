@@ -2,7 +2,8 @@
 # MRET is one exact word, 0x30200073. Other SYSTEM words with funct3 = 000
 # (sret, uret, or mret with a non-zero rd or rs1 field) and SYSTEM funct3 = 100
 # (reserved) are not implemented: each must restart the program at 0x1000
-# (§3.1). This catches a decoder that only looks at some of the fields.
+# (§3.1). This catches a decoder that only looks at some of the fields
+# (the funct3 = 100 word is restarted by the CSR whitelist as well).
 # Old bug: every SYSTEM word with funct3 = 000 ran as MRET (jump to mepc).
 #
 # Registers survive a restart (S_Error/S_Init only reload PC), so x10 counts
@@ -44,7 +45,9 @@ try3:
     .word 0x30208073            # mret with rs1 = x1
     j     escaped
 try4:
-    .word 0x30204073            # mret with funct3 = 100 (reserved)
+    .word 0x30204073            # mret with funct3 = 100 (reserved); its CSR field
+                                # 0x302 is not implemented either, so the CSR
+                                # whitelist alone already restarts it
     j     escaped
 ran_as_mret:
     lui   x31, 0xBAD

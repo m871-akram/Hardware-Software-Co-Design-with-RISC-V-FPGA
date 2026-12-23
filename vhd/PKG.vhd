@@ -164,8 +164,8 @@ package PKG is
         MSTATUS_mie_set     : std_logic;
         MSTATUS_mie_reset   : std_logic;
 
-        -- mcause <- cause fournie par les périphériques, à l'entrée en trap
-        -- seulement (S_IT) ; jamais écrit sinon
+        -- mcause <- cause fournie par les périphériques, seulement dans le
+        -- cycle de S_Fetch qui décide le trap (irq = '1') ; jamais écrit sinon
         MCAUSE_we           : std_logic;
 
         CSR_WRITE_mode      : CSR_WRITE_mode_type;

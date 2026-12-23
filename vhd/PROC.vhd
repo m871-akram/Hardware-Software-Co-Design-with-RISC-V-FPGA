@@ -195,6 +195,8 @@ architecture structural of PROC is
     signal dcm_lock : std_logic;
     signal rst_async :  std_logic;  -- reset button or MMCM not locked (asynchronous)
     signal rst :  std_logic;        -- the same, released synchronously to clk_proc
+    signal rst_axi_async : std_logic; -- MMCM not locked only (power-up or clock loss), never the button
+    signal rst_axi : std_logic;       -- the same, released synchronously to clk_proc
 
     -- Board inputs after the synchronizer (and the debounce for the buttons)
     signal push_sync   : std_logic_vector(2 downto 0);
@@ -260,8 +262,8 @@ begin
     BUFG_proc : BUFG port map (O => clk_proc, I => clk_gen);
 
     -- Reset: asserted at once (even with no clock, e.g. MMCM not locked yet),
-    -- released synchronously to clk_proc after 16 edges. It drives the CPU,
-    -- the peripherals and the AXI side of PS_Link (axi_rst).
+    -- released synchronously to clk_proc after 16 edges. It drives the CPU
+    -- and the peripherals.
     rst_async <= reset or not dcm_lock;
 
     C_RST_SYNC : entity work.reset_sync
@@ -272,6 +274,27 @@ begin
             clk     => clk_proc,
             rst_in  => rst_async,
             rst_out => rst
+        );
+
+    -- AXI/HDMI reset: power-up and clock loss only, NOT the reset button.
+    -- It resets the AXI side of PS_Link (SmartConnects, PROC_AXI, HDMI_AXI's
+    -- DDR reader) once clk_proc is stable (AMD asks for >= 16 aclk cycles,
+    -- PG247), and it also holds HDMI_simple in reset, so the raster can only
+    -- start after the DDR reader is out of reset: both then start from the top
+    -- of the frame together. The two ends of the pixel stream stay aligned only
+    -- by counting pixels, so they must always restart together; resetting the
+    -- reader alone on a button press (while the raster runs on) rolled the
+    -- picture for good, and could cut AXI transactions in flight.
+    rst_axi_async <= not dcm_lock;
+
+    C_RST_AXI_SYNC : entity work.reset_sync
+        generic map (
+            STAGES => 16
+        )
+        port map (
+            clk     => clk_proc,
+            rst_in  => rst_axi_async,
+            rst_out => rst_axi
         );
 
     -- Board buttons and switches are asynchronous to clk_proc: 2 flip-flops
@@ -517,7 +540,8 @@ begin
             axi_clk => clk_proc,
             -- Inverted inside PS_Link into every aresetn (HDMI_AXI, PROC_AXI
             -- and both SmartConnects): with '0' they were never reset.
-            axi_rst => rst,
+            -- Power-up/clock-loss reset only (see C_RST_AXI_SYNC).
+            axi_rst => rst_axi,
 
             hdmi_r => hdmi_r,
             hdmi_g => hdmi_g,
@@ -539,7 +563,9 @@ begin
     C_HDMI_simple : HDMI_simple
         port map(
             clk => clk, -- FPGA clock
-            rst => '0',
+            -- Held in reset with the AXI side, so the raster starts after the
+            -- DDR reader (see C_RST_AXI_SYNC). Not the reset button.
+            rst => rst_axi,
 
             channel_n => channel_n,
             channel_p => channel_p,
