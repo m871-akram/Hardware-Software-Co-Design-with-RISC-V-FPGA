@@ -2,7 +2,7 @@
 
 | Command | What it runs |
 |---|---|
-| `bash scripts/run_autotest.sh` | every test of the two lists below, in GHDL |
+| `bash scripts/run_autotest.sh` | every test of the two lists below, in GHDL; redraws the README's badges (`badges/`) |
 | `bash scripts/run_autotest.sh add` | one test, `program/autotest/add.s` |
 | `TAG_LISTS=program/sequence_tag bash scripts/run_autotest.sh` | the course's list only |
 | `bash scripts/run_unit_tests.sh [tb_IP_PLIC]` | the VHDL benches of `vhd/bench/unit/`, or one of them |
@@ -58,4 +58,4 @@ the staff's tests run with this repository's `IP_CLINT.vhd` and `IP_PLIC.vhd`.
 2. Decode it in state `S_Decode` of `vhd/CPU_PC.vhd` and add its states. Every decode chain ends with
    `else state_d <= S_Error;`.
 3. Add its operation to `vhd/CPU_PO.vhd`.
-4. Write `program/autotest/<insn>.s` and list its TAG.
+4. Write `program/autotest/<insn>.s` and list its TAG. After a full run, add its badge to the README.

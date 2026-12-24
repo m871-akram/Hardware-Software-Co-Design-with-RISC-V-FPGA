@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the autotests and run them on the CPU with GHDL (no Vivado needed).
 #
-#   bash scripts/run_autotest.sh        the tests of both tag lists
+#   bash scripts/run_autotest.sh        the tests of both tag lists, then redraw badges/
 #   bash scripts/run_autotest.sh add    one test
 #   TAG_LISTS=program/sequence_tag bash scripts/run_autotest.sh
 #                                       only the course's list
@@ -20,6 +20,33 @@ if ! command -v "$GHDL" > /dev/null; then
     echo "ERROR: ghdl not found. README.md, \"Run it\", says how to install it"
     exit 1
 fi
+
+# badge <file> <label> <text> <colour>: draw badges/<file>.svg
+badge() {
+    # wider letters on the left, where the names are in capitals
+    local left=$((${#2} * 8 + 10)) right=$((${#3} * 7 + 10))
+    local width=$((left + right)) x1=$((left / 2)) x2=$((left + right / 2))
+    cat > "badges/$1.svg" << SVG
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="$width" height="20">
+  <linearGradient id="s" x2="0" y2="100%">
+    <stop offset="0" stop-color="#bbb" stop-opacity=".1"/>
+    <stop offset="1" stop-opacity=".1"/>
+  </linearGradient>
+  <clipPath id="r"><rect width="$width" height="20" rx="3" fill="#fff"/></clipPath>
+  <g clip-path="url(#r)">
+    <rect width="$left" height="20" fill="#555"/>
+    <rect x="$left" width="$right" height="20" fill="$4"/>
+    <rect width="$width" height="20" fill="url(#s)"/>
+  </g>
+  <g fill="#fff" text-anchor="middle" font-family="DejaVu Sans,Verdana,Geneva,sans-serif" font-size="11">
+    <text x="$x1" y="15" fill="#010101" fill-opacity=".3">$2</text>
+    <text x="$x1" y="14">$2</text>
+    <text x="$x2" y="15" fill="#010101" fill-opacity=".3">$3</text>
+    <text x="$x2" y="14">$3</text>
+  </g>
+</svg>
+SVG
+}
 
 echo "=== Compiling VHDL design ==="
 mkdir -p "$WD/unisim" "$WD/xpm" "$WD/work"
@@ -79,6 +106,7 @@ PASSED=0
 FAILED=0
 TIMEOUT=0
 FAILURES=""
+VERDICTS=()
 for test in "${TESTS[@]}"; do
     if make -s compile PROG="$test" > /dev/null 2>&1; then
         # the bench stops itself after max_cycle cycles of 10 ns: allow twice that
@@ -104,6 +132,7 @@ for test in "${TESTS[@]}"; do
         *)       FAILED=$((FAILED + 1));   colour=31 ;;
     esac
     printf "  %-25s \033[%sm%s\033[0m\n" "$test" "$colour" "$verdict"
+    VERDICTS+=("$verdict")
     [ "$verdict" = PASSED ] || FAILURES+="  $test: $verdict"$'\n'
 done
 
@@ -114,5 +143,19 @@ if [ -n "$FAILURES" ]; then
     echo
     echo "Failures:"
     echo "$FAILURES"
+fi
+
+# Drawn at the end of a full run only: the badges show the whole suite
+if [ -z "$1$TAG_LISTS" ]; then
+    mkdir -p badges
+    for i in "${!TESTS[@]}"; do
+        name=$(tr '[:lower:]' '[:upper:]' <<< "${TESTS[i]}")
+        case ${VERDICTS[i]} in
+            PASSED)  badge "$name" "$name" passing "#4c1" ;;
+            TIMEOUT) badge "$name" "$name" timeout "#e09820" ;;
+            *)       badge "$name" "$name" failing "#e05d44" ;;
+        esac
+    done
+    badge timestamp tested "$(date "+%Y-%m-%d %H:%M")" "#007ec6"
 fi
 [ $PASSED -eq ${#TESTS[@]} ]

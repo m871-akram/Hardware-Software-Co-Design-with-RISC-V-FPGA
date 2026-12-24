@@ -69,8 +69,9 @@ toward RISC-V is an easy mistake.
   one program and compared it with that one list of expected values.
 - `scripts/run_autotest.sh:17` hard-coded `TMP_DIR="/tmp/$(whoami)/.CEPcache"`, while
   `config/directory.mk:10-19` uses `/scratch/$USER/.CEPcache` when `/scratch` exists (the school
-  machines): the runner could read a different cache than the one make wrote. Line 251 also wrote an
-  "invaders: passing" badge that no test checks.
+  machines): the runner could read a different cache than the one make wrote. Lines 241-256 rewrote
+  the badges on every run, single-test runs included, and line 251 always wrote an "invaders: passing"
+  badge that no test checks.
 - `config/compile_RISCV.mk:152-166`: the `.o`, `.elf` and `.mem` rules listed only the source file. make
   compares file dates, so it cannot see that a flag, the linker script or `objtomem.awk` changed. And
   `objdump ... | awk ... > $@` (line 166) leaves `$@` behind when awk fails. `Makefile:115-125` had the
@@ -85,7 +86,8 @@ toward RISC-V is an easy mistake.
   `.DELETE_ON_ERROR:`.
 - `scripts/run_autotest.sh` asks make where the cache is (`make print-SIM_DIR`), and `config/directory.mk`
   accepts a `CEP_TMP_DIR` override, so several checkouts can test side by side.
-- The test badges are gone. The README shows the state of the last push on CI instead.
+- Only a full run draws the test badges, not one test or a `TAG_LISTS` run, and the fake invaders badge
+  is gone.
 - `scripts/run_autotest.sh` deletes an old `./tb_autotest` before elaborating, and runs the design with
   `ghdl -r` when `ghdl -e` writes no executable. That is the case with GHDL's mcode backend, which GHDL
   recommends where it exists (x86 and x86-64): "If mcode is used, this command elaborates the design but
