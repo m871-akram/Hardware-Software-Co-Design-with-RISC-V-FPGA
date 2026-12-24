@@ -58,4 +58,5 @@ the staff's tests run with this repository's `IP_CLINT.vhd` and `IP_PLIC.vhd`.
 2. Decode it in state `S_Decode` of `vhd/CPU_PC.vhd` and add its states. Every decode chain ends with
    `else state_d <= S_Error;`.
 3. Add its operation to `vhd/CPU_PO.vhd`.
-4. Write `program/autotest/<insn>.s` and list its TAG. After a full run, add its badge to the README.
+4. Write `program/autotest/<insn>.s` and list its TAG. For a badge, add its image to the
+   README: the next full run draws it.

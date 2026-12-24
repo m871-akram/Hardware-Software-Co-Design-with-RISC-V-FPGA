@@ -145,11 +145,12 @@ if [ -n "$FAILURES" ]; then
     echo "$FAILURES"
 fi
 
-# Drawn at the end of a full run only: the badges show the whole suite
+# Drawn at the end of a full run only, for the tests whose badge the README shows
 if [ -z "$1$TAG_LISTS" ]; then
     mkdir -p badges
     for i in "${!TESTS[@]}"; do
         name=$(tr '[:lower:]' '[:upper:]' <<< "${TESTS[i]}")
+        grep -q "(badges/$name.svg)" README.md || continue
         case ${VERDICTS[i]} in
             PASSED)  badge "$name" "$name" passing "#4c1" ;;
             TIMEOUT) badge "$name" "$name" timeout "#e09820" ;;

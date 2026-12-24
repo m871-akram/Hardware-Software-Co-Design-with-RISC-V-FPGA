@@ -69,14 +69,15 @@ the DDR, and writes a whole word for `sb` and `sh` there.
 
 ## Test badges
 
-One badge per test, redrawn by each full run of `bash scripts/run_autotest.sh` and committed with the
-code. The CI badge at the top shows the state of the last push.
+49 of the 79 tests: the instructions the course asks for, interrupts, and the course's own programs. A full
+run of `bash scripts/run_autotest.sh` redraws these badges. The CI badge at the top shows the state of the
+last push.
 
 ![timestamp](badges/timestamp.svg)
 
-**Basic** — ![LUI](badges/LUI.svg) ![REBOUCLAGE](badges/REBOUCLAGE.svg) ![AUIPC](badges/AUIPC.svg) ![X0](badges/X0.svg)
-
 **Arithmetic** — ![ADDI](badges/ADDI.svg) ![ADD](badges/ADD.svg) ![SUB](badges/SUB.svg)
+
+**Basic** — ![REBOUCLAGE](badges/REBOUCLAGE.svg) ![LUI](badges/LUI.svg) ![AUIPC](badges/AUIPC.svg)
 
 **Logic** — ![OR](badges/OR.svg) ![ORI](badges/ORI.svg) ![AND](badges/AND.svg) ![ANDI](badges/ANDI.svg) ![XOR](badges/XOR.svg) ![XORI](badges/XORI.svg)
 
@@ -84,24 +85,14 @@ code. The CI badge at the top shows the state of the last push.
 
 **Compare** — ![SLT](badges/SLT.svg) ![SLTI](badges/SLTI.svg) ![SLTIU](badges/SLTIU.svg) ![SLTU](badges/SLTU.svg)
 
-**Branch** — ![BEQ](badges/BEQ.svg) ![BNE](badges/BNE.svg) ![BLT](badges/BLT.svg) ![BGE](badges/BGE.svg) ![BLTU](badges/BLTU.svg) ![BGEU](badges/BGEU.svg) ![BRANCH_RESERVED](badges/BRANCH_RESERVED.svg)
+**Branch** — ![BEQ](badges/BEQ.svg) ![BGE](badges/BGE.svg) ![BGEU](badges/BGEU.svg) ![BLT](badges/BLT.svg) ![BLTU](badges/BLTU.svg) ![BNE](badges/BNE.svg)
 
-**Jump** — ![JAL](badges/JAL.svg) ![JAL_FAR](badges/JAL_FAR.svg) ![JALR](badges/JALR.svg) ![JALR_ODD](badges/JALR_ODD.svg)
+**Jump** — ![JAL](badges/JAL.svg) ![JALR](badges/JALR.svg)
 
-**Load** — ![LW](badges/LW.svg) ![LH](badges/LH.svg) ![LHU](badges/LHU.svg) ![LB](badges/LB.svg) ![LBU](badges/LBU.svg) ![LB_SIGN](badges/LB_SIGN.svg)
+**Load** — ![LB](badges/LB.svg) ![LBU](badges/LBU.svg) ![LH](badges/LH.svg) ![LHU](badges/LHU.svg) ![LW](badges/LW.svg)
 
-**Store** — ![SW](badges/SW.svg) ![SH](badges/SH.svg) ![SB](badges/SB.svg) ![STORE_NEGOFF](badges/STORE_NEGOFF.svg)
+**Store** — ![SB](badges/SB.svg) ![SH](badges/SH.svg) ![SW](badges/SW.svg)
 
-**Fence and system** — ![FENCE](badges/FENCE.svg) ![FENCE_I](badges/FENCE_I.svg) ![ECALL](badges/ECALL.svg) ![EBREAK](badges/EBREAK.svg) ![WFI](badges/WFI.svg)
+**CSR / Interrupts** — ![CSRRC](badges/CSRRC.svg) ![CSRRCI](badges/CSRRCI.svg) ![CSRRS](badges/CSRRS.svg) ![CSRRSI](badges/CSRRSI.svg) ![CSRRW](badges/CSRRW.svg) ![CSRRWI](badges/CSRRWI.svg) ![MRET](badges/MRET.svg) ![IT](badges/IT.svg)
 
-**CSR** — ![CSRRW](badges/CSRRW.svg) ![CSRRS](badges/CSRRS.svg) ![CSRRC](badges/CSRRC.svg) ![CSRRWI](badges/CSRRWI.svg) ![CSRRSI](badges/CSRRSI.svg) ![CSRRCI](badges/CSRRCI.svg) ![CSR_UNKNOWN](badges/CSR_UNKNOWN.svg)
-
-**Trap return** — ![MRET](badges/MRET.svg) ![MRET_EXACT](badges/MRET_EXACT.svg) ![MRET_MIE](badges/MRET_MIE.svg)
-
-**Interrupts (CPU)** — ![IT](badges/IT.svg) ![MEPC_IRQ](badges/MEPC_IRQ.svg) ![MCAUSE_IRQ](badges/MCAUSE_IRQ.svg) ![MRET_REIRQ](badges/MRET_REIRQ.svg) ![MCAUSE_MIE0](badges/MCAUSE_MIE0.svg) ![MCAUSE_WINDOW](badges/MCAUSE_WINDOW.svg)
-
-**Interrupt controllers (CLINT, PLIC)** — ![MCAUSE_TIMER](badges/MCAUSE_TIMER.svg) ![MCAUSE_EXT](badges/MCAUSE_EXT.svg) ![TIMER_BOOT](badges/TIMER_BOOT.svg) ![TIMER_CMP](badges/TIMER_CMP.svg) ![PLIC_LOST](badges/PLIC_LOST.svg) ![PLIC_CLAIM](badges/PLIC_CLAIM.svg) ![PLIC_DESYNC](badges/PLIC_DESYNC.svg) ![PLIC_TWO](badges/PLIC_TWO.svg) ![IRQ_PRIORITY](badges/IRQ_PRIORITY.svg)
-
-**DDR store path** — ![DDR_STALL](badges/DDR_STALL.svg) ![STALL_IRQ](badges/STALL_IRQ.svg)
-
-**Evaluated demos** — ![COMPTEUR](badges/COMPTEUR.svg) ![CHENILLARD_MINIMALISTE](badges/CHENILLARD_MINIMALISTE.svg) ![CHENILLARD_ROTATION](badges/CHENILLARD_ROTATION.svg)
+**Evaluated demos** — ![compteur](badges/COMPTEUR.svg) ![chenillard_minimaliste](badges/CHENILLARD_MINIMALISTE.svg) ![chenillard_rotation](badges/CHENILLARD_ROTATION.svg)
